@@ -63,22 +63,34 @@ export function hasActiveDeadlineFilters(filter: DeadlineViewFilterState): boole
 
 export function reconcileDeadlineViewFilter(
   filter: DeadlineViewFilterState,
-  allEvents: DeadlineEventItem[]
+  allEvents: DeadlineEventItem[],
+  /* FR-8 (SPEC §10.8): опции и подписи считаются из одного источника.
+     Если вью передаёт dbState, сверка фильтра идёт по тем же опциям, что видит
+     пользователь, и выбор организации/таблицы без строк не сбрасывается. */
+  dbState?: DatabaseState
 ): DeadlineViewFilterState {
-  const optionsAll = getDeadlineFilterOptions(allEvents);
+  const optionsAll = getDeadlineFilterOptions(allEvents, undefined, dbState);
   const entityValid =
     filter.entityId === 'all' || optionsAll.entities.some((e) => e.id === filter.entityId);
   const nextEntityId = entityValid ? filter.entityId : 'all';
 
-  const optionsForEntity = getDeadlineFilterOptions(allEvents, { entityId: nextEntityId });
+  const optionsForEntity = getDeadlineFilterOptions(
+    allEvents,
+    { entityId: nextEntityId },
+    dbState
+  );
   const tabValid =
     filter.tabId === 'all' || optionsForEntity.tabs.some((t) => t.id === filter.tabId);
   const nextTabId = tabValid ? filter.tabId : 'all';
 
-  const optionsForEntityAndTab = getDeadlineFilterOptions(allEvents, {
-    entityId: nextEntityId,
-    tabId: nextTabId
-  });
+  const optionsForEntityAndTab = getDeadlineFilterOptions(
+    allEvents,
+    {
+      entityId: nextEntityId,
+      tabId: nextTabId
+    },
+    dbState
+  );
   const rowValid =
     filter.rowIdentifier === 'all' ||
     optionsForEntityAndTab.rowIdentifiers.includes(filter.rowIdentifier);
@@ -168,19 +180,26 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
   );
 
   const effectiveFilter = useMemo(
-    () => reconcileDeadlineViewFilter(filter, allEvents),
-    [filter, allEvents]
+    () => reconcileDeadlineViewFilter(filter, allEvents, dbState),
+    [filter, allEvents, dbState]
   );
 
   const summary = useMemo(() => summarizeDeadlineEvents(allEvents), [allEvents]);
 
+  /* FR-8 (SPEC §10.8): опции и подписи «Все организации (N)» / «Все таблицы (N)» /
+     «Все сотрудники / записи (N)» строятся из состояния базы — число в подписи и
+     список опций берутся из одного массива, поэтому не расходятся. */
   const filterOptions = useMemo(
     () =>
-      getDeadlineFilterOptions(allEvents, {
-        entityId: effectiveFilter.entityId,
-        tabId: effectiveFilter.tabId
-      }),
-    [allEvents, effectiveFilter.entityId, effectiveFilter.tabId]
+      getDeadlineFilterOptions(
+        allEvents,
+        {
+          entityId: effectiveFilter.entityId,
+          tabId: effectiveFilter.tabId
+        },
+        dbState
+      ),
+    [allEvents, effectiveFilter.entityId, effectiveFilter.tabId, dbState]
   );
 
   const filteredEvents = useMemo(() => {
@@ -207,7 +226,8 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
           ...prev,
           entityId: nextEntityId
         },
-        allEvents
+        allEvents,
+        dbState
       )
     );
   };
@@ -219,7 +239,8 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
           ...prev,
           tabId: nextTabId
         },
-        allEvents
+        allEvents,
+        dbState
       )
     );
   };

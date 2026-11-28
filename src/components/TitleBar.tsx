@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   HardDrive, Sun, Moon, Check, AlertTriangle,
   Building2, ChevronDown, Plus, Copy, Edit2, Trash2,
@@ -26,6 +26,11 @@ interface TitleBarProps {
   onOpenEditEntity: (entity: LegalEntity) => void;
   onOpenCloneEntity: (entity: LegalEntity) => void;
   onDeleteEntity: (entityId: string) => void;
+  /**
+   * Слот слева от бренда (SPEC 20261129-ot-mobile §10 п.1): гамбургер навигации.
+   * При `undefined` разметка шапки остаётся ровно такой же, как раньше.
+   */
+  leading?: React.ReactNode;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -44,11 +49,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onOpenCreateEntity,
   onOpenEditEntity,
   onOpenCloneEntity,
-  onDeleteEntity
+  onDeleteEntity,
+  leading
 }) => {
   const [isEntityMenuOpen, setIsEntityMenuOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const entityMenuRef = useRef<HTMLDivElement>(null);
+  const entityLabel = activeEntity.profile.shortName || activeEntity.profile.fullName;
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -90,9 +97,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   })();
 
   return (
-    <header className={`h-9 bg-slate-900/85 text-slate-200 select-none flex items-center justify-between gap-2 sm:gap-3 px-3 border-b border-slate-700/60 backdrop-blur-xl text-xs shrink-0 ${Z_INDEX.topbar} relative`}>
+    <header className={`h-9 max-lg:h-10 bg-slate-900/85 text-slate-200 select-none flex items-center justify-between gap-2 sm:gap-3 px-3 border-b border-slate-700/60 backdrop-blur-xl text-xs shrink-0 ${Z_INDEX.topbar} relative`}>
+      {/* На <1024 высота шапки 40 px — под гамбургер 40×40; на ≥1280 остаётся h-9. */}
       {/* Left Zone: Brand + Legal Entity Switcher */}
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        {leading}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="w-5 h-5 rounded bg-blue-600 flex items-center justify-center text-white font-bold text-[10px]">
             ОТ
@@ -111,12 +120,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               setIsEntityMenuOpen((v) => !v);
               setConfirmDeleteId(null);
             }}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 transition-colors max-w-[210px] sm:max-w-[260px] lg:max-w-[340px] cursor-pointer"
-            title="Переключить организацию или открыть карточку юрлица"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 transition-colors max-w-[120px] lg:max-w-[340px] cursor-pointer"
+            title={`${entityLabel} — переключить организацию или открыть карточку юрлица`}
+            aria-label={`Организация: ${entityLabel}. Переключить организацию или открыть карточку юрлица`}
           >
             <Building2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-            <span className="font-semibold truncate whitespace-nowrap text-xs">
-              {activeEntity.profile.shortName || activeEntity.profile.fullName}
+            <span className="font-semibold truncate whitespace-nowrap text-xs" title={entityLabel}>
+              {entityLabel}
             </span>
             {activeEntity.profile.inn && (
               <span className="hidden lg:inline text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
@@ -370,11 +380,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           type="button"
           onClick={onOpenPortableModal}
-          className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition-colors whitespace-nowrap cursor-pointer"
+          className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           title="Портативная версия для Windows (OT-Baza.exe и папка базы данных)"
+          aria-label="Портативная версия для Windows: OT-Baza.exe и папка базы данных"
         >
           <HardDrive className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span className="hidden sm:inline">Портативная сборка</span>
+          {/* Подпись живёт только на ≥1024 (SPEC §10 п.1): ниже остаётся иконка с title. */}
+          <span className="hidden lg:inline">Портативная сборка</span>
         </button>
 
         <button
@@ -382,6 +394,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           onClick={toggleTheme}
           className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition-colors cursor-pointer"
           title={settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+          aria-label={settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
         >
           {settings.theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
         </button>

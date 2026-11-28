@@ -1112,6 +1112,64 @@ describe('T-48: System Deadline Control aggregation, filtering, target resolutio
     expect(resetFiltered).toHaveLength(5);
   });
 
+  it('builds filter options from dbState so tables with deadline_control but no rows are counted (FR-8)', () => {
+    const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
+    const entity = db.entities[0];
+    entity.id = 'ent_only';
+    entity.profile.shortName = 'ООО «Единственная»';
+    const tabs: Tab[] = Array.from({ length: 7 }, (_, i) => ({
+      id: `tab_dl_${i + 1}`,
+      name: `Таблица сроков ${i + 1}`,
+      columns: [
+        { id: 'emp_fio', name: 'ФИО работника', type: 'text' as const },
+        {
+          id: `dl_${i + 1}`,
+          name: `Мероприятие ${i + 1}`,
+          type: 'deadline_control' as const,
+          deadlineConfig: {
+            periodicityValue: 12,
+            periodicityUnit: 'months' as const,
+            warningValue: 14,
+            warningDayType: 'calendar' as const
+          }
+        }
+      ],
+      rows: [],
+      attachedDocs: []
+    }));
+    entity.tabs = tabs;
+    db.entities = [entity];
+    db.activeEntityId = entity.id;
+    db.tabs = tabs;
+
+    // Строк нет — событий нет, но данные (7 настроенных таблиц) есть.
+    const events = collectDeadlineEvents(db, { todayIso: '2026-05-01' });
+    expect(events).toHaveLength(0);
+
+    // Прежнее поведение (только события) даёт нули — ровно этот дефект и закрывает FR-8.
+    const fromEvents = getDeadlineFilterOptions(events);
+    expect(fromEvents.entities).toHaveLength(0);
+    expect(fromEvents.tabs).toHaveLength(0);
+
+    // Из состояния: 1 организация и 7 таблиц с deadline_control.
+    const fromState = getDeadlineFilterOptions(events, undefined, db);
+    expect(fromState.entities).toHaveLength(1);
+    expect(fromState.entities[0]).toEqual({ id: 'ent_only', name: 'ООО «Единственная»' });
+    expect(fromState.tabs).toHaveLength(7);
+    expect(fromState.rowIdentifiers).toEqual([]);
+
+    // Обратная совместимость: те же аргументы без dbState возвращают прежний результат.
+    expect(getDeadlineFilterOptions(events, { entityId: 'all' })).toEqual(fromEvents);
+    // Фильтр по организации не теряет её пустые таблицы.
+    expect(getDeadlineFilterOptions(events, { entityId: 'ent_only' }, db).tabs).toHaveLength(7);
+
+    // Идентификаторы строк берутся из строк этих же вкладок (тот же resolveSafeRowIdentifier).
+    db.tabs[0].rows = [{ id: 'r_1', emp_fio: 'Иванов И.И.', dl_1: {} }];
+    expect(getDeadlineFilterOptions(events, undefined, db).rowIdentifiers).toEqual([
+      'Иванов И.И.'
+    ]);
+  });
+
   it('resolves target by exact IDs across entities/tabs and fails safely when row, tab, column, or entity is deleted', () => {
     const db = buildMultiEntityDeadlineDb();
     const events = collectDeadlineEvents(db, { todayIso: '2026-05-01' });
@@ -1621,6 +1679,5 @@ describe('T-49: Notification keys, top-10 popover selection, session deduplicati
     expect(diffWorkingDays('2026-05-08', '2026-05-12', withBoth)).toBe(1);
   });
 });
-
 
 

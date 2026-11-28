@@ -2093,10 +2093,93 @@ export interface DeadlineFilterOptions {
   rowIdentifiers: string[];
 }
 
-export function getDeadlineFilterOptions(
-  events: DeadlineEventItem[],
+/**
+ * FR-8 (SPEC §10.8): опции и счётчики фильтров из самого состояния базы.
+ *
+ * Зачем: события создаются по строкам, поэтому вкладка со столбцами
+ * `deadline_control`, в которой ещё нет записей, не попадала в список опций и
+ * обнуляла счётчики «Все таблицы (N)» / «Все сотрудники / записи (N)».
+ * Здесь набор опций строится из состояния:
+ *  - организации — те, у которых есть хотя бы одна вкладка с `deadline_control`;
+ *  - вкладки — только вкладки с колонками `deadline_control`;
+ *  - идентификаторы строк — строки этих вкладок, тем же `resolveSafeRowIdentifier`,
+ *    что использует `collectDeadlineEvents` (иначе значение фильтра не совпало бы с данными).
+ * Активная организация читается из `dbState.tabs` — как в `collectDeadlineEvents`
+ * и `hasAnyDeadlineControlColumn`, чтобы учитывать свежие правки до синхронизации.
+ */
+function collectDeadlineFilterOptionsFromState(
+  dbState: DatabaseState,
   filter?: Pick<DeadlineEventFilter, 'entityId' | 'tabId'>
 ): DeadlineFilterOptions {
+  const entitiesMap = new Map<string, string>();
+  const tabsMap = new Map<string, string>();
+  const rowIdentifiersSet = new Set<string>();
+
+  const matchesEntity =
+    !filter?.entityId || filter.entityId === 'all'
+      ? () => true
+      : (entityId: string) => entityId === filter.entityId;
+
+  const dbEntities = Array.isArray(dbState.entities) ? dbState.entities : [];
+  for (const entity of dbEntities) {
+    const entityTabs =
+      entity.id === dbState.activeEntityId && Array.isArray(dbState.tabs)
+        ? dbState.tabs
+        : Array.isArray(entity.tabs)
+          ? entity.tabs
+          : [];
+    const deadlineTabs = entityTabs.filter((tab) =>
+      (tab.columns || []).some((c) => c.type === 'deadline_control')
+    );
+    if (deadlineTabs.length === 0) continue;
+
+    if (!entitiesMap.has(entity.id)) {
+      entitiesMap.set(
+        entity.id,
+        entity.profile?.shortName || entity.profile?.fullName || entity.id
+      );
+    }
+    if (!matchesEntity(entity.id)) continue;
+
+    for (const tab of deadlineTabs) {
+      const matchesTab = !filter?.tabId || filter.tabId === 'all' || filter.tabId === tab.id;
+      if (matchesTab && !tabsMap.has(tab.id)) {
+        tabsMap.set(tab.id, tab.name);
+      }
+      if (!matchesTab) continue;
+
+      const rows = Array.isArray(tab.rows) ? tab.rows : [];
+      rows.forEach((row, rowIdx) => {
+        const identifier = resolveSafeRowIdentifier(row, tab, rowIdx + 1);
+        if (identifier) rowIdentifiersSet.add(identifier);
+      });
+    }
+  }
+
+  const entities = Array.from(entitiesMap.entries())
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+  const tabs = Array.from(tabsMap.entries())
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+  const rowIdentifiers = Array.from(rowIdentifiersSet).sort((a, b) => a.localeCompare(b, 'ru'));
+
+  return { entities, tabs, rowIdentifiers };
+}
+
+export function getDeadlineFilterOptions(
+  events: DeadlineEventItem[],
+  filter?: Pick<DeadlineEventFilter, 'entityId' | 'tabId'>,
+  dbState?: DatabaseState
+): DeadlineFilterOptions {
+  /* FR-8 (SPEC §10.8): третий параметр опциональный — обратная совместимость,
+     без `dbState` поведение прежнее (набор опций из потока событий). */
+  if (dbState) {
+    return collectDeadlineFilterOptionsFromState(dbState, filter);
+  }
+
   const entitiesMap = new Map<string, string>();
   const tabsMap = new Map<string, string>();
   const rowIdentifiersSet = new Set<string>();

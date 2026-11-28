@@ -300,6 +300,52 @@ describe('T-48: DeadlineControlView, TabBar system tab, and StatusBar', () => {
     expect(emptyRowsHtml).toContain('Контролируемых записей пока нет');
   });
 
+  it('считает подписи фильтров по состоянию базы: 1 организация и 7 таблиц без строк (FR-8)', () => {
+    const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
+    const entity = db.entities[0];
+    entity.id = 'ent_only';
+    entity.profile.shortName = 'ООО «Единственная»';
+    const tabs: Tab[] = Array.from({ length: 7 }, (_, i) => ({
+      id: `tab_dl_${i + 1}`,
+      name: `Таблица сроков ${i + 1}`,
+      columns: [
+        { id: 'emp_fio', name: 'ФИО работника', type: 'text' as const },
+        {
+          id: `dl_${i + 1}`,
+          name: `Мероприятие ${i + 1}`,
+          type: 'deadline_control' as const
+        }
+      ],
+      rows: [],
+      attachedDocs: []
+    }));
+    entity.tabs = tabs;
+    db.entities = [entity];
+    db.activeEntityId = entity.id;
+    db.tabs = tabs;
+
+    const html = renderToStaticMarkup(
+      React.createElement(DeadlineControlView, {
+        dbState: db,
+        todayIso: '2026-05-01',
+        onJumpToEvent: () => undefined,
+        onMarkCompletedToday: () => undefined,
+        onUpdateHolidays: () => undefined
+      })
+    );
+
+    // Данных для контроля ещё нет, но опции фильтров не нулевые.
+    expect(html).toContain('Контролируемых записей пока нет');
+    expect(html).toContain('Все организации (1)');
+    expect(html).toContain('Все таблицы (7)');
+    expect(html).toContain('Все сотрудники / записи (0)');
+
+    // Подпись и список опций берутся из одного массива: 7 вкладок = 7 опций.
+    const tabOptions = html.match(/<option value="tab_dl_\d">/g) || [];
+    expect(tabOptions).toHaveLength(7);
+    expect(html).toContain('Таблица сроков 7');
+  });
+
   it('renders pinned non-draggable/non-deletable system tab in TabBar independently of 20-tab limit and StatusBar summary', () => {
     const userTabs: Tab[] = Array.from({ length: 20 }, (_, i) => ({
       id: `tab_${i + 1}`,

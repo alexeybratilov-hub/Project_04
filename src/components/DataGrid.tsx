@@ -47,6 +47,31 @@ export const MIN_COLUMN_WIDTH = 88;
 export const MAX_COLUMN_WIDTH = 800;
 export const DEFAULT_COLUMN_WIDTH = 180;
 export const NARROW_HEADER_BREAKPOINT = 120;
+/** SPEC 20261129-ot-mobile §10.6: порог переноса считается по ширине колонки, не контента. */
+export const TEXT_WRAP_MIN_WIDTH = 200;
+
+/**
+ * Колонки с идентифицирующими данными работника (AGENTS.md §5.1: «ФИО — переносить
+ * при необходимости, не допускать потери фамилии», должность и подразделение —
+ * переносить по словам). Для них перенос включён всегда при любой ширине, обрезка
+ * с многоточием запрещена (SPEC §10.6). Отдельного `type`/`key` в модели данных
+ * нет, поэтому распознаём по `id` и названию — так же, как это уже делают
+ * `excelService` (emp_fio/emp_pos) и `resolveSafeRowIdentifier` в deadlineService.
+ */
+export function isAlwaysWrappedColumn(column: Pick<Column, 'id' | 'name'>): boolean {
+  const colId = String(column.id || '').toLowerCase();
+  const colName = String(column.name || '').trim().toLowerCase();
+
+  if (/(^|_)(fio|f\.i\.o|worker_name|emp_name)($|_)/.test(colId)) return true;
+  /* Только настоящие «должность»-поля: голый префикс `pos_` брать нельзя —
+     так называются все столбцы таблицы «Штатное расписание» (pos_code, pos_salary…). */
+  if (/(^|_)(position|pos_title|emp_pos|emp_position)($|_)/.test(colId)) return true;
+  if (/(^|_)(dept|department|division|podrazdelenie)($|_)/.test(colId)) return true;
+
+  return /^(фио|ф\.\s*и\.\s*о|работник|сотрудник|пострадавш|должност|подразделен|професси)/.test(
+    colName
+  );
+}
 
 export function clampColumnWidth(width?: number): number {
   const raw =
@@ -1606,15 +1631,26 @@ export const DataGrid: React.FC<DataGridProps> = ({
     executeInlineExcelPaste(text, anchor);
   };
 
-  const cellPadClass = rowDensity === 'compact' ? 'py-1' : 'py-2';
+  /* SPEC §10.7: плотность 32/40 и шапка 36/40 включаются только ниже 1280.
+     Для ячеек таблицы CSS `height` работает как минимальная высота строки,
+     поэтому растущее содержимое (перенос в 2 строки) строку не обрезает. */
+  const cellPadClass =
+    rowDensity === 'compact' ? 'py-1 max-xl:h-[32px]' : 'py-2 max-xl:h-[40px]';
+  const headerHeightClass = rowDensity === 'compact' ? 'max-xl:h-9' : 'max-xl:h-10';
+
+  /* SPEC §10.5 / FR-4: ниже 1280 первый содержательный столбец закреплён справа от
+     «#» (34 + 38 = 72 px) и получает минимум 120 px; ниже 768 закрепление снимается —
+     остаются только чекбокс и «#», иначе на 320 px для данных не остаётся места. */
+  const FIRST_CONTENT_COL_STICKY = 'md:max-xl:sticky md:max-xl:left-[72px] md:max-xl:min-w-[120px]';
+  const firstContentHeaderStickyClass = `${FIRST_CONTENT_COL_STICKY} md:max-xl:z-30 md:max-xl:bg-[color:var(--lg-data-subtle)] md:max-xl:hover:bg-slate-200 dark:md:max-xl:hover:bg-slate-700`;
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-900 overflow-hidden">
+    <div className="flex-1 flex flex-col min-w-0 bg-[color:var(--lg-data-surface-strong)] overflow-hidden">
       {/* Collapsible import format guide */}
       <ImportHintCard currentTab={currentTab} />
 
       {/* Grid Toolbar */}
-      <div className="min-h-10 px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-slate-900 text-xs">
+      <div className="min-h-10 px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-[color:var(--lg-data-surface-strong)] text-xs">
         {/* Left: Search */}
         <div className="flex items-center gap-1.5 flex-1 min-w-[180px] max-w-sm">
           <div className="relative w-full">
@@ -1897,12 +1933,13 @@ export const DataGrid: React.FC<DataGridProps> = ({
         </div>
       )}
 
-      {/* Table Canvas */}
+      {/* Table Canvas. Единственный горизонтальный скролл-контейнер таблицы:
+          страница не должна скроллиться по горизонтали (SPEC FR-4 / SC-1 §10.9). */}
       <div
         ref={gridContainerRef}
         tabIndex={0}
         onKeyDown={handleGridContainerKeyDown}
-        className="flex-1 overflow-auto bg-white dark:bg-slate-900 focus:outline-hidden"
+        className="flex-1 overflow-auto bg-[color:var(--lg-data-surface-strong)] focus:outline-hidden"
       >
         {(() => {
           const totalColsWidth =
@@ -1915,6 +1952,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
             34 +
             82;
           return (
+            /* Явная шкала sticky-слоёв (SPEC FR-4, §10.5): тело строки — z-10,
+               шапка — z-20, угловые и закреплённые ячейки шапки — z-30.
+               Фон закреплённых ячеек непрозрачный, иначе под ними просвечивают данные. */
             <table
               style={{ width: totalColsWidth }}
               className="table-fixed border-collapse text-left text-xs border-r border-slate-200/80 dark:border-slate-800"
@@ -1924,7 +1964,18 @@ export const DataGrid: React.FC<DataGridProps> = ({
                 <col style={{ width: 38 }} />
                 {currentTab.columns.map((column) => {
                   const colWidth = clampColumnWidth(previewWidths[column.id] ?? column.width);
-                  return <col key={column.id} style={{ width: colWidth }} />;
+                  const isFirstContentCol = column.id === currentTab.columns[0]?.id;
+                  return (
+                    <col
+                      key={column.id}
+                      style={{ width: colWidth }}
+                      /* SPEC §10.5: на 768–1279 закреплённый столбец занимает минимум 120 px;
+                         `!` нужен, чтобы класс победил инлайновую ширину колонки. */
+                      className={
+                        isFirstContentCol && colWidth < 120 ? 'md:max-xl:w-[120px]!' : undefined
+                      }
+                    />
+                  );
                 })}
                 <col style={{ width: 34 }} />
                 <col style={{ width: 82 }} />
@@ -1934,7 +1985,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
               <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold z-20 border-b border-slate-300/80 dark:border-slate-700 select-none">
                 <tr>
                   {/* Sticky Select All Checkbox */}
-                  <th className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 w-[34px] px-1.5 py-1.5 text-center border-r border-slate-200 dark:border-slate-700/80 align-middle">
+                  <th className={`sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 w-[34px] px-1.5 py-1.5 text-center border-r border-slate-200 dark:border-slate-700/80 align-middle ${headerHeightClass}`}>
                     <button
                       type="button"
                       onClick={handleToggleSelectAll}
@@ -1950,7 +2001,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                   </th>
 
                   {/* Sticky Row Number */}
-                  <th className="sticky left-[34px] z-30 bg-slate-100 dark:bg-slate-800 w-[38px] px-1 py-1.5 text-center text-slate-400 font-mono tabular-nums text-[11px] border-r border-slate-200 dark:border-slate-700/80 align-middle">
+                  <th className={`sticky left-[34px] z-30 bg-slate-100 dark:bg-slate-800 w-[38px] px-1 py-1.5 text-center text-slate-400 font-mono tabular-nums text-[11px] border-r border-slate-200 dark:border-slate-700/80 align-middle ${headerHeightClass}`}>
                     #
                   </th>
 
@@ -1991,7 +2042,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                         data-col-id={column.id}
                         data-col-selected={colSelected ? 'true' : undefined}
                         style={{ width: colWidth, maxWidth: colWidth }}
-                        className={`group/th relative overflow-hidden pt-3 pb-1.5 px-1.5 border-r border-slate-200 dark:border-slate-700/80 cursor-pointer transition-colors align-top ${
+                        className={`group/th relative overflow-hidden pt-3 pb-1.5 px-1.5 border-r border-slate-200 dark:border-slate-700/80 cursor-pointer transition-colors align-top ${headerHeightClass} ${
+                          colIndex === 0 ? firstContentHeaderStickyClass : ''
+                        } ${
                           isDraggingCol
                             ? 'opacity-60 bg-blue-50/80 dark:bg-blue-950/50'
                             : colSelected
@@ -2174,7 +2227,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                   })}
 
                   {/* Quick Add Column Header */}
-                  <th className="w-[34px] px-1 py-1.5 text-center border-r border-slate-200 dark:border-slate-700/80 bg-slate-100/60 dark:bg-slate-800/60 relative align-middle">
+                  <th className={`w-[34px] px-1 py-1.5 text-center border-r border-slate-200 dark:border-slate-700/80 bg-slate-100/60 dark:bg-slate-800/60 relative align-middle ${headerHeightClass}`}>
                     <button
                       type="button"
                       onClick={() => {
@@ -2276,12 +2329,14 @@ export const DataGrid: React.FC<DataGridProps> = ({
                   </th>
 
                   {/* Sticky Row Action Header */}
-                  <th className="sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 w-[82px] px-1.5 py-1.5 text-center text-slate-400 border-l border-slate-200 dark:border-slate-700/80 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.12)] align-middle">Действ.</th>
+                  {/* SPEC §10.5: столбец действий закреплён справа только на ≥768 — на 320–767
+                      он остаётся последней колонкой таблицы, но не отнимает место у данных. */}
+                  <th className={`md:sticky md:right-0 md:z-30 bg-slate-100 dark:bg-slate-800 w-[82px] px-1.5 py-1.5 text-center text-slate-400 border-l border-slate-200 dark:border-slate-700/80 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.12)] align-middle ${headerHeightClass}`}>Действ.</th>
                 </tr>
               </thead>
 
               {/* Table Body */}
-              <tbody className="divide-y divide-slate-200/75 dark:divide-slate-800/80 bg-white dark:bg-slate-900">
+              <tbody className="divide-y divide-slate-200/75 dark:divide-slate-800/80 bg-[color:var(--lg-data-surface-strong)]">
                 {visibleRows.length === 0 ? (
                   <>
                     {!searchQuery && currentTab.columns.some((c) => c.name.trim().length > 0) && (
@@ -2318,7 +2373,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                           );
                         })}
                         <td className="w-[34px] border-r border-slate-200/60 dark:border-slate-800/80"></td>
-                        <td className="sticky right-0 z-10 bg-blue-50 dark:bg-slate-900 w-[82px] border-l border-slate-200/60 dark:border-slate-800/80"></td>
+                        <td className="md:sticky md:right-0 md:z-10 bg-blue-50 dark:bg-slate-900 w-[82px] border-l border-slate-200/60 dark:border-slate-800/80"></td>
                       </tr>
                     )}
                     <tr>
@@ -2389,8 +2444,18 @@ export const DataGrid: React.FC<DataGridProps> = ({
                       : isSelected
                         ? 'bg-blue-50 dark:bg-blue-950'
                         : rowIndex % 2 === 0
-                          ? 'bg-white dark:bg-slate-900'
+                          ? 'bg-[color:var(--lg-data-surface-strong)]'
                           : 'bg-slate-50 dark:bg-slate-800';
+
+                    /* Фон закреплённого первого содержательного столбца дублирует тон строки,
+                       иначе при горизонтальном скролле под ним просвечивают данные (SPEC FR-4). */
+                    const firstContentBodyBgClass = isHighlighted
+                      ? 'md:max-xl:bg-amber-100 dark:md:max-xl:bg-amber-900'
+                      : isSelected
+                        ? 'md:max-xl:bg-blue-50 dark:md:max-xl:bg-blue-950'
+                        : rowIndex % 2 === 0
+                          ? 'md:max-xl:bg-[color:var(--lg-data-surface-strong)]'
+                          : 'md:max-xl:bg-[color:var(--lg-data-subtle)]';
 
                     return (
                       <tr
@@ -2401,7 +2466,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                             ? 'bg-amber-100/90 dark:bg-amber-900/40'
                             : isSelected
                               ? 'bg-blue-50/75 dark:bg-blue-950/35'
-                              : 'odd:bg-white dark:odd:bg-slate-900 even:bg-slate-50/55 dark:even:bg-slate-800/25 hover:bg-blue-50/35 dark:hover:bg-slate-800/60'
+                              : 'odd:bg-[color:var(--lg-data-surface-strong)] even:bg-slate-50/55 dark:even:bg-slate-800/25 hover:bg-blue-50/35 dark:hover:bg-slate-800/60'
                         }`}
                       >
                         {/* Sticky Checkbox */}
@@ -2430,6 +2495,18 @@ export const DataGrid: React.FC<DataGridProps> = ({
                           const isRelation = column.type === 'relation';
                           const isEditing = editingCell?.rowId === row.id && editingCell?.colId === column.id;
                           const colWidth = clampColumnWidth(previewWidths[column.id] ?? column.width);
+                          /* SPEC §10.6 / AGENTS.md §5.1: порог переноса считается по ширине колонки.
+                             ≥200 px — перенос (максимум 2 строки); <200 px — ellipsis + title.
+                             ФИО / должность / подразделение переносятся всегда, многоточие запрещено,
+                             полный текст доступен в title ячейки. */
+                          const alwaysWrappedColumn = isAlwaysWrappedColumn(column);
+                          const wrapsCellText =
+                            alwaysWrappedColumn || colWidth >= TEXT_WRAP_MIN_WIDTH;
+                          const cellTextWrapClass = alwaysWrappedColumn
+                            ? 'whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0'
+                            : wrapsCellText
+                              ? 'line-clamp-2 whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0'
+                              : 'truncate flex-1 min-w-0';
                           const relationValid = isRelation ? isRelationValueValid(column, value) : true;
                           const relationOpts = isRelation && isEditing ? getRelationOptions(column, row) : [];
 
@@ -2476,7 +2553,15 @@ export const DataGrid: React.FC<DataGridProps> = ({
                               onDoubleClick={(e) => handleCellDoubleClick(e, row, column)}
                               className={`overflow-hidden px-2 ${cellPadClass} border-r border-slate-200/60 dark:border-slate-800/80 text-slate-800 dark:text-slate-200 align-top select-none ${
                                 isAnchoredCell && !isEditing ? 'ring-1 ring-inset ring-blue-500/70' : ''
-                              } ${cellSelectionBg}`}
+                              } ${cellSelectionBg} ${
+                                colIndex === 0
+                                  ? `${FIRST_CONTENT_COL_STICKY} md:max-xl:z-10 ${firstContentBodyBgClass} ${
+                                      cellFlags.selected && !isEditing
+                                        ? 'md:max-xl:bg-blue-100 dark:md:max-xl:bg-blue-900'
+                                        : ''
+                                    }`
+                                  : ''
+                              }`}
                             >
                               {isRelation ? (
                                 isEditing ? (
@@ -2880,7 +2965,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                     </span>
                                   ) : (
                                     <>
-                                      <span className="line-clamp-4 whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0">
+                                      <span className={cellTextWrapClass}>
                                         {value !== undefined && value !== null && value !== '' ? String(value) : '—'}
                                       </span>
                                       {isLongCellValue(value) && (
@@ -2920,7 +3005,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                           <td className="w-[34px] border-r border-slate-200/60 dark:border-slate-800/80"></td>
 
                           {/* Sticky Right Row Actions */}
-                          <td className={`sticky right-0 z-10 ${stickyBgClass} w-[82px] px-1 ${cellPadClass} text-center border-l border-slate-200/70 dark:border-slate-800/80 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] align-top`}>
+                          <td className={`md:sticky md:right-0 md:z-10 ${stickyBgClass} w-[82px] px-1 ${cellPadClass} text-center border-l border-slate-200/70 dark:border-slate-800/80 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] align-top`}>
                             {confirmDeleteRowId === row.id ? (
                               <div className="flex items-center justify-center gap-1 pt-0.5">
                                 <button
@@ -3010,7 +3095,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                         );
                       })}
                       <td className="w-[34px] border-r border-slate-200/60 dark:border-slate-800/80"></td>
-                      <td className="sticky right-0 z-10 bg-slate-50 dark:bg-slate-800 w-[82px] border-l border-slate-200/60 dark:border-slate-800/80"></td>
+                      <td className="md:sticky md:right-0 md:z-10 bg-slate-50 dark:bg-slate-800 w-[82px] border-l border-slate-200/60 dark:border-slate-800/80"></td>
                     </tr>
                   )}
                 </tbody>

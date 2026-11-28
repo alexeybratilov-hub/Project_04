@@ -334,7 +334,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1560px] px-4 lg:px-6 py-5">
+      <div className="mx-auto w-full max-w-[var(--lg-content-max)] px-4 lg:px-6 py-5">
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
           <div>
@@ -396,7 +396,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="text-lg font-semibold tabular-nums text-slate-800 dark:text-slate-100">
                         {item.value}
                       </div>
-                      <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                         {item.label}
                       </div>
                     </div>
@@ -433,7 +433,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {kpi.icon}
                 </div>
                 <div className={`mt-2 text-3xl font-semibold tabular-nums ${kpi.tone}`}>{kpi.value}</div>
-                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">{kpi.hint}</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">{kpi.hint}</div>
               </div>
             ))}
           </section>
@@ -456,12 +456,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                      <h3 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                         <ClipboardCheck className="w-4 h-4 text-slate-500" />
                         <span>Готовность к проверке ГИТ</span>
                       </h3>
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           gitReadiness.level === 'high'
                             ? 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                             : gitReadiness.level === 'medium'
@@ -480,7 +480,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         Критических: {gitReadiness.criticalCount}
                       </span>
                     </div>
-                    <div className="text-[10.5px] text-slate-400 dark:text-slate-500 mt-1">
+                    <div className="text-[12px] text-[color:var(--lg-text-secondary)] mt-1">
                       Самопроверка по данным базы, не заключение ГИТ
                     </div>
                   </div>
@@ -543,13 +543,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                         )}
                         <div className="min-w-0">
-                          <div className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          <div
+                            className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate"
+                            title={gap.title}
+                          >
                             {gap.title}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          <div
+                            className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2"
+                            title={gap.description}
+                          >
                             {gap.description}
                           </div>
-                          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
                             {gap.legalBasis}
                           </div>
                         </div>
@@ -603,6 +609,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <ul className="space-y-2">
                   {priorityEvents.map((event) => {
                     const tone = STATUS_TONE[event.evaluation.status];
+                    const eventMeta = `${event.columnName} · ${event.tabName}${
+                      event.evaluation.effectiveNextDate
+                        ? ` · ${formatIsoToDisplay(event.evaluation.effectiveNextDate)}`
+                        : ''
+                    }`;
                     return (
                       <li
                         key={event.eventId}
@@ -611,20 +622,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className={`h-2 w-2 rounded-full ${tone.dot} shrink-0`} aria-hidden="true" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-[12.5px] font-semibold text-slate-800 dark:text-slate-100">
+                            <span
+                              className="truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100"
+                              title={event.rowIdentifier}
+                            >
                               {event.rowIdentifier}
                             </span>
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${tone.chip}`}
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}
                             >
                               {tone.label}
                             </span>
                           </div>
-                          <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                            {event.columnName} · {event.tabName}
-                            {event.evaluation.effectiveNextDate
-                              ? ` · ${formatIsoToDisplay(event.evaluation.effectiveNextDate)}`
-                              : ''}
+                          <div
+                            className="truncate text-[11px] text-slate-500 dark:text-slate-400"
+                            title={eventMeta}
+                          >
+                            {eventMeta}
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
@@ -634,7 +648,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={onOpenDeadlineControl}
-                            className="text-[10.5px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
                           >
                             Перейти
                           </button>
@@ -654,6 +668,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <ul className="space-y-1.5">
                 {entities.map(({ entity, rows, tabs }) => {
                   const isActive = entity.id === state.activeEntityId;
+                  const entityName = entity.profile.shortName || entity.profile.fullName;
+                  const entityStats = `${tabs} таблиц · ${rows} записей`;
                   return (
                     <li key={entity.id}>
                       <button
@@ -666,18 +682,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         }`}
                       >
                         <span className="min-w-0">
-                          <span className="block truncate text-[12.5px] font-semibold">
-                            {entity.profile.shortName || entity.profile.fullName}
+                          <span className="block truncate text-[13px] font-semibold" title={entityName}>
+                            {entityName}
                           </span>
                           <span
-                            className={`block truncate text-[10.5px] ${
+                            className={`block truncate text-[11px] ${
                               isActive ? 'text-white/70 dark:text-slate-900/70' : 'text-slate-500 dark:text-slate-400'
                             }`}
+                            title={entityStats}
                           >
-                            {tabs} таблиц · {rows} записей
+                            {entityStats}
                           </span>
                         </span>
-                        {isActive && <span className="text-[10px] font-semibold uppercase tracking-wide">активна</span>}
+                        {isActive && <span className="text-[11px] font-semibold uppercase tracking-wide">активна</span>}
                       </button>
                     </li>
                   );
@@ -703,7 +720,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={action.label}
                     type="button"
                     onClick={action.onClick}
-                    className="flex flex-col items-start gap-2 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-3 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
+                    className="flex flex-col items-start gap-2 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-3 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
                   >
                     <span className="text-slate-400 dark:text-slate-500">{action.icon}</span>
                     {action.label}
@@ -733,7 +750,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </CardTitle>
 
               {recentDocs.length === 0 ? (
-                <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                <p className="text-[12px] text-slate-500 dark:text-slate-400">
                   Пока нет сгенерированных документов. Создайте первый из раздела «Шаблоны».
                 </p>
               ) : (
@@ -741,15 +758,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {recentDocs.map((doc) => (
                     <li key={doc.id} className="flex items-center justify-between gap-3 py-2">
                       <div className="min-w-0">
-                        <div className="truncate text-[12px] font-medium text-slate-800 dark:text-slate-100">
+                        <div
+                          className="truncate text-[12px] font-medium text-slate-800 dark:text-slate-100"
+                          title={doc.title || doc.fileName}
+                        >
                           {doc.title || doc.fileName}
                         </div>
-                        <div className="truncate text-[10.5px] text-slate-500 dark:text-slate-400">
+                        <div
+                          className="truncate text-[11px] text-slate-500 dark:text-slate-400"
+                          title={`${doc.category} · ${doc.dateFormatted}${
+                            doc.sourceTabName ? ` · ${doc.sourceTabName}` : ''
+                          }`}
+                        >
                           {doc.category} · {doc.dateFormatted}
                           {doc.sourceTabName ? ` · ${doc.sourceTabName}` : ''}
                         </div>
                       </div>
-                      <span className="shrink-0 text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                      <span className="shrink-0 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         {doc.sizeFormatted}
                       </span>
                     </li>
@@ -803,17 +828,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               {!employeesTab ? (
-                <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                <p className="text-[12px] text-slate-500 dark:text-slate-400">
                   Модуль «Сотрудники» отключён. Включите его в разделе «Модули», чтобы вести пакеты
                   документов.
                 </p>
               ) : packageIssues.length === 0 ? (
-                <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                <p className="text-[12px] text-slate-500 dark:text-slate-400">
                   Все пакеты укомплектованы, просрочек нет.
                 </p>
               ) : (
                 <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {packageIssues.map((item) => (
+                  {packageIssues.map((item) => {
+                    const packageSummary =
+                      item.total === 0
+                        ? 'пакет не рассчитан'
+                        : `выполнено ${item.done} из ${item.total}` +
+                          (item.nextDue ? ` · ближайший ${formatIsoToDisplay(item.nextDue)}` : '');
+                    return (
                     <li key={item.row.id}>
                       <button
                         type="button"
@@ -821,28 +852,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="w-full flex items-center justify-between gap-3 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-2 text-left hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                          <span
+                            className="block truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100"
+                            title={item.name}
+                          >
                             {item.name}
                           </span>
-                          <span className="block truncate text-[10.5px] text-slate-500 dark:text-slate-400">
-                            {item.total === 0
-                              ? 'пакет не рассчитан'
-                              : `выполнено ${item.done} из ${item.total}` +
-                                (item.nextDue ? ` · ближайший ${formatIsoToDisplay(item.nextDue)}` : '')}
+                          <span
+                            className="block truncate text-[11px] text-slate-500 dark:text-slate-400"
+                            title={packageSummary}
+                          >
+                            {packageSummary}
                           </span>
                         </span>
                         {item.overdue > 0 ? (
-                          <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                          <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                             просрочено {item.overdue}
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                             нет пакета
                           </span>
                         )}
                       </button>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -860,10 +895,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => onSelectTab(tab.id)}
                     className="flex flex-col items-start gap-1 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-2.5 text-left hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
                   >
-                    <span className="truncate w-full text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                    <span
+                      className="truncate w-full text-[12px] font-semibold text-slate-800 dark:text-slate-100"
+                      title={tab.name}
+                    >
                       {tab.name}
                     </span>
-                    <span className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       {tab.rows.length} записей · {tab.columns.length} столбцов
                     </span>
                   </button>
@@ -954,7 +992,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className="font-semibold text-slate-800 dark:text-slate-100">
                           {chk.title}
                         </span>
-                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
                           {chk.score}/{chk.maxScore}
                         </span>
                       </div>

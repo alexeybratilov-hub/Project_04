@@ -1,11 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import {
   FileText, Download, Upload, Plus, Trash2,
   Search, Link as LinkIcon, Database,
   Settings, HelpCircle, HardDrive, Cpu,
   FileSpreadsheet, ShieldAlert, BookOpen, Layers,
   FolderOpen, AlertCircle, CheckCircle2, AlertTriangle,
-  Bell, BellOff, ArrowUpRight, EyeOff, Clock, X, History
+  Bell, BellOff, ArrowUpRight, EyeOff, Clock, X, History,
+  ChevronDown, Menu
 } from 'lucide-react';
 import { LLMConfig } from '../types/database';
 import { getLLMProviderPreset } from '../data/llmProviders';
@@ -20,6 +21,15 @@ import { getDeadlineStatusToneClasses } from './DeadlineCellPopover';
 import { formatDeadlineRemainingHint } from './DeadlineControlView';
 import { Z_INDEX } from './ui/zIndex';
 import { useToast } from './ui/ToastProvider';
+import {
+  getMenuOverflowKeys,
+  getVisibleMenuKeys,
+  MENU_COMPACT_KEY,
+  MENU_OVERFLOW_KEY,
+  useLayoutBand,
+  type MenuKey,
+  type VisibleMenuEntry
+} from '../utils/layoutBand';
 
 interface MenuBarProps {
   onSave: () => void;
@@ -62,8 +72,30 @@ interface MenuBarProps {
   initialDeadlinePopoverOpen?: boolean;
 }
 
-type MenuKey = 'file' | 'edit' | 'tabs' | 'relations' | 'docs' | 'llm' | 'help';
-const MENU_KEYS: readonly MenuKey[] = ['file', 'edit', 'tabs', 'relations', 'docs', 'llm', 'help'];
+/** Активный слой меню-бара: группа или переполнение «Ещё»/«Меню». */
+type ActiveMenu = MenuKey | typeof MENU_OVERFLOW_KEY | typeof MENU_COMPACT_KEY;
+
+/** Подписи групп — один источник для триггеров и секций «Ещё». */
+const MENU_SECTION_LABELS: Record<MenuKey, string> = {
+  file: 'Файл',
+  edit: 'Правка',
+  tabs: 'Вкладки',
+  relations: 'Связи',
+  docs: 'Документы',
+  llm: 'LLM-Сервер',
+  help: 'Справка'
+};
+
+/** Ширина выпадающего списка группы (прежние значения, чтобы ≥1280 не менялся). */
+const MENU_WIDTH_CLASSES: Record<MenuKey, string> = {
+  file: 'w-64',
+  edit: 'w-60',
+  tabs: 'w-60',
+  relations: 'w-64',
+  docs: 'w-72',
+  llm: 'w-72',
+  help: 'w-64'
+};
 
 const EMPTY_DEADLINE_SUMMARY: DeadlineEventsSummary = {
   total: 0,
@@ -121,7 +153,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   initialDeadlinePopoverOpen = false
 }) => {
   const { showToast } = useToast();
-  const [activeMenu, setActiveMenu] = useState<MenuKey | null>(null);
+  const [activeMenu, setActiveMenu] = useState<ActiveMenu | null>(null);
   const [windowsAssets, setWindowsAssets] = useState<{ exe: boolean; zip: boolean }>({
     exe: true,
     zip: true
@@ -149,11 +181,11 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   const [popoverActionError, setPopoverActionError] = useState<string | null>(null);
   const [rovingIndex, setRovingIndex] = useState<number>(0);
   const barRef = useRef<HTMLDivElement>(null);
-  const triggerRefs = useRef<Partial<Record<MenuKey, HTMLButtonElement | null>>>({});
+  const triggerRefs = useRef<Partial<Record<ActiveMenu, HTMLButtonElement | null>>>({});
   const deadlineTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const pendingItemFocusRef = useRef<'first' | 'last' | null>(null);
-  const activeMenuRef = useRef<MenuKey | null>(activeMenu);
+  const activeMenuRef = useRef<ActiveMenu | null>(activeMenu);
   activeMenuRef.current = activeMenu;
   const isDeadlinePopoverOpenRef = useRef<boolean>(isDeadlinePopoverOpen);
   isDeadlinePopoverOpenRef.current = isDeadlinePopoverOpen;
@@ -263,22 +295,427 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     }
   };
 
-  const focusTopTrigger = (index: number, openDropdown: boolean, focusItem?: 'first' | 'last') => {
-    const normalized = (index + MENU_KEYS.length) % MENU_KEYS.length;
-    const key = MENU_KEYS[normalized];
-    setRovingIndex(normalized);
-    if (openDropdown) {
-      pendingItemFocusRef.current = focusItem ?? null;
-      setActiveMenu(key);
-      if (!focusItem) {
-        triggerRefs.current[key]?.focus();
-      }
-    } else {
-      triggerRefs.current[key]?.focus();
+  const band = useLayoutBand();
+  const visibleEntries = getVisibleMenuKeys(band);
+  const overflowKeys = getMenuOverflowKeys(band);
+  const visibleSignature = visibleEntries.join(',');
+  // После смены полосы список пунктов меняется: индекс не должен выйти за его границы,
+  // иначе в menubar не остаётся ни одного tab-стопа.
+  const rovingTarget =
+    visibleEntries.length === 0 ? 0 : Math.min(Math.max(rovingIndex, 0), visibleEntries.length - 1);
+
+  useEffect(() => {
+    setRovingIndex((prev) => (prev < visibleEntries.length ? prev : 0));
+    // Открытый список скрытой группы закрывается, чтобы не осталось «висящего» слоя.
+    setActiveMenu((prev) => (prev && !visibleEntries.includes(prev) ? null : prev));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- сигнатура = содержимое списка
+  }, [visibleSignature]);
+
+  const entryIndex = (entry: VisibleMenuEntry) => visibleEntries.indexOf(entry);
+
+  const isOverflowEntry = (
+    entry: VisibleMenuEntry
+  ): entry is typeof MENU_OVERFLOW_KEY | typeof MENU_COMPACT_KEY =>
+    entry === MENU_OVERFLOW_KEY || entry === MENU_COMPACT_KEY;
+
+  /* Содержимое выпадающих списков. Тела меню описаны один раз: их переиспользуют
+   * отдельный триггер (на широких полосах) и секции «Ещё»/«Меню» (SPEC §10 п.4). */
+  const renderMenuItems = (key: MenuKey) => {
+    switch (key) {
+      case 'file':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onSave(); closeMenu(); }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
+            >
+              <span className="flex items-center gap-2">
+                <Database className="w-3.5 h-3.5" />
+                <span>Сохранить базу</span>
+              </span>
+              <kbd className="text-[11px] text-slate-400 font-mono">Ctrl+S</kbd>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onExportExcel(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Экспорт вкладки в Excel (.xlsx)</span>
+            </button>
+
+            <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onFullBackup(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Резервная копия всей базы...</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onRestore(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Восстановить из копии...</span>
+            </button>
+
+            {onOpenAuditLog && (
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => { onOpenAuditLog(); closeMenu(); }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
+              >
+                <History className="w-3.5 h-3.5 text-blue-600" />
+                <span>Журнал изменений (Аудит)...</span>
+              </button>
+            )}
+
+            <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenWorkspaceModal?.(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+              <span>
+                {workspaceFolderName
+                  ? `Рабочая папка: ${workspaceFolderName}`
+                  : 'Рабочая папка на диске…'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              disabled={!windowsAssets.exe}
+              title={windowsAssets.exe ? undefined : 'Windows-сборка отсутствует в этой поставке'}
+              onClick={() => {
+                closeMenu();
+                portablePackageService
+                  .downloadExe()
+                  .then(() => showToast('OT-Baza.exe проверен и сохранён', 'success'))
+                  .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza.exe', 'error'));
+              }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Скачать OT-Baza.exe (.exe файл)</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              disabled={!windowsAssets.zip}
+              title={windowsAssets.zip ? undefined : 'Windows-сборка отсутствует в этой поставке'}
+              onClick={() => {
+                closeMenu();
+                portablePackageService
+                  .downloadZip()
+                  .then(() => showToast('OT-Baza-Windows.zip проверен и сохранён', 'success'))
+                  .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza-Windows.zip', 'error'));
+              }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Скачать OT-Baza-Windows.zip (Архив)</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenPortableModal(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 focus:bg-emerald-50 dark:focus:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-medium focus:outline-hidden"
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>Параметры папки и Portable...</span>
+            </button>
+          </>
+        );
+
+      case 'edit':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onAddRow(); closeMenu(); }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <span className="flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Добавить строку</span>
+              </span>
+              <kbd className="text-[11px] text-slate-400 font-mono">Ctrl+N</kbd>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              disabled={selectedRowsCount === 0}
+              onClick={() => { onDeleteSelectedRows(); closeMenu(); }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 focus:bg-red-50 dark:focus:bg-red-950/40 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:pointer-events-none focus:outline-hidden"
+            >
+              <span className="flex items-center gap-2">
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Удалить выбранные строки</span>
+              </span>
+              {selectedRowsCount > 0 && (
+                <span className="text-[11px] font-mono tabular-nums font-semibold">
+                  ({selectedRowsCount})
+                </span>
+              )}
+            </button>
+
+            <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onFocusSearch(); closeMenu(); }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <span className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5" />
+                <span>Поиск по таблице</span>
+              </span>
+              <kbd className="text-[11px] text-slate-400 font-mono">Ctrl+F</kbd>
+            </button>
+          </>
+        );
+
+      case 'tabs':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onAddTab(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Создать новую вкладку (до 20)</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenModules?.(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <Layers className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Модули этапов…</span>
+            </button>
+
+            <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenColumnEditor(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Настройка столбцов вкладки...</span>
+            </button>
+          </>
+        );
+
+      case 'relations':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenRelationsSchema(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
+            >
+              <LinkIcon className="w-3.5 h-3.5 text-blue-600" />
+              <span>Схема связей (Мастер → Зависимые)</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onAuditRelations(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+              <span>Проверить целостность связей</span>
+            </button>
+          </>
+        );
+
+      case 'docs':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenAllTemplates(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
+            >
+              <FileText className="w-3.5 h-3.5 text-blue-600" />
+              <span>Шаблоны</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenGeneratedDocs(); closeMenu(); }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
+            >
+              <span className="flex items-center gap-2">
+                <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                <span>Сгенерированные документы</span>
+              </span>
+              {generatedDocsCount > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {generatedDocsCount}
+                </span>
+              )}
+            </button>
+
+            <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenTagsModal(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Справочник тегов &#123;Имя_тега&#125;</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenNormativeDocs(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-purple-600" />
+              <span>Нормативные документы (ГОСТ / Приказы)</span>
+            </button>
+          </>
+        );
+
+      case 'llm':
+        return (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenLLMStudio(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
+            >
+              <Cpu className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Студия генерации документов (LLM)</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { onOpenLLMSettings(); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Провайдер и настройки подключения...</span>
+            </button>
+          </>
+        );
+
+      case 'help':
+      default:
+        return (
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            onClick={() => { onOpenHelp(); closeMenu(); }}
+            className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span>О системе «ОТ-База»</span>
+          </button>
+        );
     }
   };
 
-  const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, key: MenuKey, idx: number) => {
+  const renderMenuSection = (key: MenuKey) => (
+    <div role="group" aria-label={MENU_SECTION_LABELS[key]} key={key}>
+      <div
+        className="px-3 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500"
+        aria-hidden="true"
+      >
+        {MENU_SECTION_LABELS[key]}
+      </div>
+      {renderMenuItems(key)}
+    </div>
+  );
+
+  const topTriggerClass = (entry: ActiveMenu) =>
+    `px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors cursor-pointer whitespace-nowrap ${
+      activeMenu === entry ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white' : ''
+    }`;
+
+  const focusTopTrigger = (index: number, openDropdown: boolean, focusItem?: 'first' | 'last') => {
+    if (visibleEntries.length === 0) return;
+    const normalized = (index + visibleEntries.length) % visibleEntries.length;
+    const entry = visibleEntries[normalized];
+    setRovingIndex(normalized);
+    if (openDropdown) {
+      pendingItemFocusRef.current = focusItem ?? null;
+      setActiveMenu(entry);
+      if (!focusItem) {
+        triggerRefs.current[entry]?.focus();
+      }
+    } else {
+      triggerRefs.current[entry]?.focus();
+    }
+  };
+
+  const handleTriggerKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    entry: ActiveMenu,
+    idx: number
+  ) => {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       focusTopTrigger(idx + 1, activeMenu !== null);
@@ -290,17 +727,17 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       focusTopTrigger(0, activeMenu !== null);
     } else if (e.key === 'End') {
       e.preventDefault();
-      focusTopTrigger(MENU_KEYS.length - 1, activeMenu !== null);
+      focusTopTrigger(visibleEntries.length - 1, activeMenu !== null);
     } else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       pendingItemFocusRef.current = 'first';
       setRovingIndex(idx);
-      setActiveMenu(key);
+      setActiveMenu(entry);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       pendingItemFocusRef.current = 'last';
       setRovingIndex(idx);
-      setActiveMenu(key);
+      setActiveMenu(entry);
     }
   };
 
@@ -349,553 +786,104 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     }
   };
 
-  const topTriggerClass = (key: MenuKey) =>
-    `px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors cursor-pointer whitespace-nowrap ${
-      activeMenu === key ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white' : ''
-    }`;
+  /* Обычный триггер: на полосах lg/xl у каждой группы свой пункт меню-бара. */
+  const renderTopMenu = (key: MenuKey) => {
+    const idx = entryIndex(key);
+    const label = MENU_SECTION_LABELS[key];
+    return (
+      <div className="relative shrink-0" key={key}>
+        <button
+          ref={(el) => { triggerRefs.current[key] = el; }}
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={activeMenu === key}
+          aria-controls={`menubar-menu-${key}`}
+          tabIndex={rovingTarget === idx ? 0 : -1}
+          onClick={() => {
+            setRovingIndex(idx);
+            setActiveMenu(activeMenu === key ? null : key);
+          }}
+          onKeyDown={(e) => handleTriggerKeyDown(e, key, idx)}
+          className={topTriggerClass(key)}
+        >
+          {label}
+        </button>
+        {activeMenu === key && (
+          <div
+            id={`menubar-menu-${key}`}
+            ref={dropdownRef}
+            role="menu"
+            aria-label={label}
+            onKeyDown={(e) => handleDropdownKeyDown(e, idx)}
+            className={`absolute top-full left-0 mt-0.5 ${MENU_WIDTH_CLASSES[key]} max-w-[calc(100vw-16px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50 animate-in fade-in-50 duration-100`}
+          >
+            {renderMenuItems(key)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /**
+   * «Ещё» (768–1023 и 480–767) и «Меню» (<480): седьмой пункт того же
+   * `role=menubar`-кольца, внутри — недостающие группы секциями (SPEC §10 п.4).
+   */
+  const renderOverflowMenu = (entry: typeof MENU_OVERFLOW_KEY | typeof MENU_COMPACT_KEY) => {
+    const idx = entryIndex(entry);
+    const isCompact = entry === MENU_COMPACT_KEY;
+    const label = isCompact ? 'Меню' : 'Ещё';
+    const Icon = isCompact ? Menu : ChevronDown;
+    const sectionTitles = overflowKeys.map((key) => MENU_SECTION_LABELS[key]).join(', ');
+    return (
+      // Контейнер не позиционирован намеренно: список «Ещё»/«Меню» выравнивается
+      // по левому краю меню-бара, иначе на 360–480 он уезжает за вьюпорт.
+      <div className="shrink-0" key={entry}>
+        <button
+          ref={(el) => { triggerRefs.current[entry] = el; }}
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={activeMenu === entry}
+          aria-controls={`menubar-menu-${entry}`}
+          tabIndex={rovingTarget === idx ? 0 : -1}
+          title={isCompact ? `Все группы меню: ${sectionTitles}` : `Дополнительные группы: ${sectionTitles}`}
+          aria-label={isCompact ? 'Меню: все группы' : `Ещё: ${sectionTitles}`}
+          onClick={() => {
+            setRovingIndex(idx);
+            setActiveMenu(activeMenu === entry ? null : entry);
+          }}
+          onKeyDown={(e) => handleTriggerKeyDown(e, entry, idx)}
+          className={`${topTriggerClass(entry)} inline-flex items-center gap-1`}
+        >
+          <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+        {activeMenu === entry && (
+          <div
+            id={`menubar-menu-${entry}`}
+            ref={dropdownRef}
+            role="menu"
+            aria-label={isCompact ? 'Меню' : 'Ещё'}
+            onKeyDown={(e) => handleDropdownKeyDown(e, idx)}
+            className="absolute top-full left-0 mt-0.5 w-72 max-w-[calc(100vw-16px)] max-h-[min(70vh,560px)] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50 animate-in fade-in-50 duration-100"
+          >
+            {overflowKeys.map((key) => renderMenuSection(key))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
       ref={barRef}
       className="h-7 bg-white/55 dark:bg-slate-900/55 text-slate-700 dark:text-slate-300 text-xs border-b border-white/60 dark:border-slate-700/60 backdrop-blur-xl flex items-center px-2 select-none relative shrink-0 z-40"
     >
-      <div role="menubar" aria-label="Главное меню" className="flex items-center">
-        {/* Файл */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.file = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'file'}
-            aria-controls="menubar-menu-file"
-            tabIndex={rovingIndex === 0 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(0);
-              setActiveMenu(activeMenu === 'file' ? null : 'file');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'file', 0)}
-            className={topTriggerClass('file')}
-          >
-            Файл
-          </button>
-          {activeMenu === 'file' && (
-            <div
-              id="menubar-menu-file"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Файл"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 0)}
-              className="absolute top-full left-0 mt-0.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50 animate-in fade-in-50 duration-100"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onSave(); closeMenu(); }}
-                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
-              >
-                <span className="flex items-center gap-2">
-                  <Database className="w-3.5 h-3.5" />
-                  <span>Сохранить базу</span>
-                </span>
-                <kbd className="text-[10px] text-slate-400 font-mono">Ctrl+S</kbd>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onExportExcel(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Экспорт вкладки в Excel (.xlsx)</span>
-              </button>
-
-              <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onFullBackup(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Резервная копия всей базы...</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onRestore(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Восстановить из копии...</span>
-              </button>
-
-              {onOpenAuditLog && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  onClick={() => { onOpenAuditLog(); closeMenu(); }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 focus:text-blue-600 dark:focus:text-blue-400 focus:outline-hidden"
-                >
-                  <History className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Журнал изменений (Аудит)...</span>
-                </button>
-              )}
-
-              <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenWorkspaceModal?.(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
-                <span>
-                  {workspaceFolderName
-                    ? `Рабочая папка: ${workspaceFolderName}`
-                    : 'Рабочая папка на диске…'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={!windowsAssets.exe}
-                title={windowsAssets.exe ? undefined : 'Windows-сборка отсутствует в этой поставке'}
-                onClick={() => {
-                  closeMenu();
-                  portablePackageService
-                    .downloadExe()
-                    .then(() => showToast('OT-Baza.exe проверен и сохранён', 'success'))
-                    .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza.exe', 'error'));
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Скачать OT-Baza.exe (.exe файл)</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={!windowsAssets.zip}
-                title={windowsAssets.zip ? undefined : 'Windows-сборка отсутствует в этой поставке'}
-                onClick={() => {
-                  closeMenu();
-                  portablePackageService
-                    .downloadZip()
-                    .then(() => showToast('OT-Baza-Windows.zip проверен и сохранён', 'success'))
-                    .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza-Windows.zip', 'error'));
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Скачать OT-Baza-Windows.zip (Архив)</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenPortableModal(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 focus:bg-emerald-50 dark:focus:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-medium focus:outline-hidden"
-              >
-                <HardDrive className="w-3.5 h-3.5" />
-                <span>Параметры папки и Portable...</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Правка */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.edit = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'edit'}
-            aria-controls="menubar-menu-edit"
-            tabIndex={rovingIndex === 1 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(1);
-              setActiveMenu(activeMenu === 'edit' ? null : 'edit');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'edit', 1)}
-            className={topTriggerClass('edit')}
-          >
-            Правка
-          </button>
-          {activeMenu === 'edit' && (
-            <div
-              id="menubar-menu-edit"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Правка"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 1)}
-              className="absolute top-full left-0 mt-0.5 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onAddRow(); closeMenu(); }}
-                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <span className="flex items-center gap-2">
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Добавить строку</span>
-                </span>
-                <kbd className="text-[10px] text-slate-400 font-mono">Ctrl+N</kbd>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={selectedRowsCount === 0}
-                onClick={() => { onDeleteSelectedRows(); closeMenu(); }}
-                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 focus:bg-red-50 dark:focus:bg-red-950/40 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:pointer-events-none focus:outline-hidden"
-              >
-                <span className="flex items-center gap-2">
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Удалить выбранные строки</span>
-                </span>
-                {selectedRowsCount > 0 && (
-                  <span className="text-[10px] font-mono tabular-nums font-semibold">
-                    ({selectedRowsCount})
-                  </span>
-                )}
-              </button>
-
-              <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onFocusSearch(); closeMenu(); }}
-                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <span className="flex items-center gap-2">
-                  <Search className="w-3.5 h-3.5" />
-                  <span>Поиск по таблице</span>
-                </span>
-                <kbd className="text-[10px] text-slate-400 font-mono">Ctrl+F</kbd>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Вкладки */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.tabs = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'tabs'}
-            aria-controls="menubar-menu-tabs"
-            tabIndex={rovingIndex === 2 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(2);
-              setActiveMenu(activeMenu === 'tabs' ? null : 'tabs');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'tabs', 2)}
-            className={topTriggerClass('tabs')}
-          >
-            Вкладки
-          </button>
-          {activeMenu === 'tabs' && (
-            <div
-              id="menubar-menu-tabs"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Вкладки"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 2)}
-              className="absolute top-full left-0 mt-0.5 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onAddTab(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Создать новую вкладку (до 20)</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenModules?.(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <Layers className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Модули этапов…</span>
-              </button>
-
-              <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenColumnEditor(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Настройка столбцов вкладки...</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Связи */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.relations = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'relations'}
-            aria-controls="menubar-menu-relations"
-            tabIndex={rovingIndex === 3 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(3);
-              setActiveMenu(activeMenu === 'relations' ? null : 'relations');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'relations', 3)}
-            className={topTriggerClass('relations')}
-          >
-            Связи
-          </button>
-          {activeMenu === 'relations' && (
-            <div
-              id="menubar-menu-relations"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Связи"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 3)}
-              className="absolute top-full left-0 mt-0.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenRelationsSchema(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-              >
-                <LinkIcon className="w-3.5 h-3.5 text-blue-600" />
-                <span>Схема связей (Мастер → Зависимые)</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onAuditRelations(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                <span>Проверить целостность связей</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Документы */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.docs = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'docs'}
-            aria-controls="menubar-menu-docs"
-            tabIndex={rovingIndex === 4 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(4);
-              setActiveMenu(activeMenu === 'docs' ? null : 'docs');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'docs', 4)}
-            className={topTriggerClass('docs')}
-          >
-            Документы
-          </button>
-          {activeMenu === 'docs' && (
-            <div
-              id="menubar-menu-docs"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Документы"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 4)}
-              className="absolute top-full left-0 mt-0.5 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenAllTemplates(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-              >
-                <FileText className="w-3.5 h-3.5 text-blue-600" />
-                <span>Шаблоны</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenGeneratedDocs(); closeMenu(); }}
-                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-              >
-                <span className="flex items-center gap-2">
-                  <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Сгенерированные документы</span>
-                </span>
-                {generatedDocsCount > 0 && (
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {generatedDocsCount}
-                  </span>
-                )}
-              </button>
-
-              <div role="separator" className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenTagsModal(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Справочник тегов &#123;Имя_тега&#125;</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenNormativeDocs(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-purple-600" />
-                <span>Нормативные документы (ГОСТ / Приказы)</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* LLM-Сервер */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.llm = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'llm'}
-            aria-controls="menubar-menu-llm"
-            tabIndex={rovingIndex === 5 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(5);
-              setActiveMenu(activeMenu === 'llm' ? null : 'llm');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'llm', 5)}
-            className={topTriggerClass('llm')}
-          >
-            LLM-Сервер
-          </button>
-          {activeMenu === 'llm' && (
-            <div
-              id="menubar-menu-llm"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="LLM-Сервер"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 5)}
-              className="absolute top-full left-0 mt-0.5 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenLLMStudio(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-              >
-                <Cpu className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Студия генерации документов (LLM)</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenLLMSettings(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Провайдер и настройки подключения...</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Справка */}
-        <div className="relative shrink-0">
-          <button
-            ref={(el) => { triggerRefs.current.help = el; }}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={activeMenu === 'help'}
-            aria-controls="menubar-menu-help"
-            tabIndex={rovingIndex === 6 ? 0 : -1}
-            onClick={() => {
-              setRovingIndex(6);
-              setActiveMenu(activeMenu === 'help' ? null : 'help');
-            }}
-            onKeyDown={(e) => handleTriggerKeyDown(e, 'help', 6)}
-            className={topTriggerClass('help')}
-          >
-            Справка
-          </button>
-          {activeMenu === 'help' && (
-            <div
-              id="menubar-menu-help"
-              ref={dropdownRef}
-              role="menu"
-              aria-label="Справка"
-              onKeyDown={(e) => handleDropdownKeyDown(e, 6)}
-              className="absolute top-full left-0 mt-0.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl py-1 text-xs z-50"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                onClick={() => { onOpenHelp(); closeMenu(); }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 focus:outline-hidden"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                <span>О системе «ОТ-База»</span>
-              </button>
-            </div>
-          )}
-        </div>
+      <div role="menubar" aria-label="Главное меню" className="flex items-center min-w-0">
+        {visibleEntries.map((entry) =>
+          isOverflowEntry(entry) ? renderOverflowMenu(entry) : renderTopMenu(entry)
+        )}
       </div>
 
       {/* Topbar Visible Deadline & LLM Status Indicators */}
@@ -930,6 +918,11 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               aria-haspopup="dialog"
               aria-expanded={isDeadlinePopoverOpen}
               aria-controls="menubar-deadline-popover"
+              aria-label={
+                actionableCount > 0
+                  ? `Контроль сроков: просрочено ${overdueCount}, скоро ${dueSoonCount}`
+                  : 'Контроль сроков: просроченных и ближайших мероприятий нет'
+              }
               onClick={() => {
                 setActiveMenu(null);
                 setPopoverActionError(null);
@@ -957,7 +950,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         <button
           type="button"
           onClick={onOpenLLMSettings}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap truncate max-w-[180px] sm:max-w-[220px] lg:max-w-[250px] xl:max-w-[420px] ${
+          aria-label={
+            llmConfig.status === 'connected'
+              ? `LLM подключена: ${llmPreset.name}, модель ${llmConfig.model}. Открыть настройки`
+              : llmConfig.status === 'error'
+                ? 'LLM: ошибка подключения. Открыть настройки провайдера'
+                : 'LLM не подключена. Открыть настройки провайдера'
+          }
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap truncate max-w-[120px] sm:max-w-[220px] lg:max-w-[250px] xl:max-w-[420px] ${
             llmConfig.status === 'connected'
               ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/40'
               : llmConfig.status === 'error'
@@ -973,21 +973,25 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           {llmConfig.status === 'connected' ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate text-[11px]">
+              {/* <768 подпись сжимается до «LLM»: полный текст живёт в title/aria-label. */}
+              <span className="md:hidden text-[11px] font-medium">LLM</span>
+              <span className="hidden md:inline truncate text-[11px]">
                 LLM подключена · <span className="font-mono">{llmPreset.id}: {llmConfig.model}</span>
               </span>
             </>
           ) : llmConfig.status === 'error' ? (
             <>
               <AlertCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />
-              <span className="truncate text-[11px]">
+              <span className="md:hidden text-[11px] font-medium">LLM: ошибка</span>
+              <span className="hidden md:inline truncate text-[11px]">
                 LLM: ошибка подключения <span className="hidden xl:inline text-slate-500 dark:text-slate-400 font-normal">· генерация по тегам работает</span>
               </span>
             </>
           ) : (
             <>
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="truncate text-[11px]">
+              <span className="md:hidden text-[11px] font-medium">LLM: нет</span>
+              <span className="hidden md:inline truncate text-[11px]">
                 LLM не подключена <span className="hidden xl:inline text-slate-500 dark:text-slate-400 font-normal">· генерация по тегам работает</span>
               </span>
             </>

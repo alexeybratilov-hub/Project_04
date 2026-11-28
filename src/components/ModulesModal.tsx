@@ -47,6 +47,8 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
       iconTone="blue"
       title="Модули этапов"
       subtitle="Каждый модуль — отдельный этап или точка контроля со своей вкладкой, шаблонами и сроками"
+      bodyScroll
+      bodyClassName="p-3 sm:p-5"
       footer={
         <AppButton variant="secondary" size="sm" onClick={onClose}>
           Готово

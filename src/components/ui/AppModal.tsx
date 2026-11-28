@@ -80,6 +80,15 @@ interface AppModalProps {
   closeDisabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  /**
+   * Opt-in: тело рендерится в прокручиваемой обёртке (`flex-1 min-h-0 overflow-y-auto`),
+   * шапка и футер остаются `shrink-0` и не уезжают за пределы диалога.
+   * По умолчанию `false` — дети рендерятся как есть (обратная совместимость с модалками,
+   * у которых уже есть своя прокручиваемая обёртка: второй скролл не появляется).
+   */
+  bodyScroll?: boolean;
+  /** Доп. классы обёртки тела; применяются только при `bodyScroll`. */
+  bodyClassName?: string;
   children: React.ReactNode;
 }
 
@@ -101,6 +110,8 @@ export const AppModal: React.FC<AppModalProps> = ({
   closeDisabled = false,
   ariaLabel,
   className = '',
+  bodyScroll = false,
+  bodyClassName = '',
   children
 }) => {
   const titleId = useId();
@@ -199,7 +210,7 @@ export const AppModal: React.FC<AppModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 ${zClass} flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4`}
+      className={`fixed inset-0 ${zClass} flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4 max-[479px]:p-0`}
       onMouseDown={(e) => {
         if (closeOnBackdrop && !closeDisabled && e.target === e.currentTarget) {
           onClose();
@@ -213,7 +224,7 @@ export const AppModal: React.FC<AppModalProps> = ({
         aria-labelledby={title ? titleId : undefined}
         aria-label={!title ? ariaLabel : undefined}
         tabIndex={-1}
-        className={`w-full ${SIZE_CLASSES[size]} ${heightClass} bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-white/70 dark:border-slate-700/60 flex flex-col overflow-hidden outline-none ${className}`}
+        className={`w-full ${SIZE_CLASSES[size]} ${heightClass} bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-white/70 dark:border-slate-700/60 flex flex-col overflow-hidden outline-none max-[479px]:absolute max-[479px]:inset-0 max-[479px]:max-h-[100dvh] max-[479px]:rounded-none ${className}`}
       >
         {(title || headerRight) && (
           <div
@@ -258,7 +269,11 @@ export const AppModal: React.FC<AppModalProps> = ({
           </div>
         )}
 
-        {children}
+        {bodyScroll ? (
+          <div className={`flex-1 min-h-0 overflow-y-auto ${bodyClassName}`}>{children}</div>
+        ) : (
+          children
+        )}
 
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-3.5 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 text-xs shrink-0">

@@ -4,14 +4,14 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Usb, AlertTriangle, RefreshCw, Download, Users } from 'lucide-react';
+import { Usb, AlertTriangle, RefreshCw, Download, Users, Menu as MenuIcon, X } from 'lucide-react';
 import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { TabBar } from './components/TabBar';
 import { DataGrid } from './components/DataGrid';
 import { DeadlineControlView } from './components/DeadlineControlView';
 import { DashboardView } from './components/DashboardView';
-import { Sidebar } from './components/Sidebar';
+import { NAV_DRAWER_ID, Sidebar } from './components/Sidebar';
 import { EmployeesView } from './components/EmployeesView';
 import { EmployeeCardModal } from './components/EmployeeCardModal';
 import { ModulesModal } from './components/ModulesModal';
@@ -46,6 +46,9 @@ import {
   StatusBanner,
   useToast
 } from './components/ui';
+import { getOpenModalCount } from './components/ui/modalStack';
+import { Z_INDEX } from './components/ui/zIndex';
+import { isDrawerBand, isRailBand, useLayoutBand } from './utils/layoutBand';
 
 import { AuditLogFieldChange, Column, DatabaseState, EmployeeEvent, EmployeeEventType, LegalEntity, LegalEntityProfile, Row, Tab } from './types/database';
 import {
@@ -153,6 +156,39 @@ export default function App() {
   const lastErrorToastRef = useRef<{ message: string; at: number } | null>(null);
   const shownToastKeysRef = useRef<Set<string>>(new Set());
   const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
+
+  // ===================== ОБОЛОЧКА И НАВИГАЦИЯ (SPEC §10 п.1–3) =====================
+  // Полоса вьюпорта: единственное место в App, где читается ширина окна.
+  const layoutBand = useLayoutBand();
+  // Off-canvas навигация для <1024. Единственный ключ localStorage — `ot_nav_drawer`.
+  const [navDrawerOpen, setNavDrawerOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ot_nav_drawer') === '1';
+    } catch {
+      return false;
+    }
+  });
+  // Раскрытие рейла 64 → 236 на полосе 1024–1279: транзиентное, не сохраняется.
+  const [railExpanded, setRailExpanded] = useState<boolean>(false);
+  const navHamburgerRef = useRef<HTMLButtonElement | null>(null);
+  const navDrawerVisible = navDrawerOpen && isDrawerBand(layoutBand);
+
+  useEffect(() => {
+    // Пишем только осмысленное для drawer'а состояние (<1024), чтобы не затирать
+    // последнюю настройку при работе на широком экране.
+    if (!isDrawerBand(layoutBand)) return;
+    try {
+      localStorage.setItem('ot_nav_drawer', navDrawerOpen ? '1' : '0');
+    } catch {
+      // приватный режим / файловые политики — состояние живёт только в памяти
+    }
+  }, [navDrawerOpen, layoutBand]);
+
+  const closeNavDrawer = useCallback(() => {
+    setNavDrawerOpen(false);
+    // Страховка на случай, если focus-trap слоя уже размонтирован.
+    requestAnimationFrame(() => navHamburgerRef.current?.focus());
+  }, []);
 
   useEffect(() => {
     const syncTestToday = () => {
@@ -759,8 +795,9 @@ export default function App() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      // Never hijack shortcuts while a modal dialog is open
-      if (document.querySelector('[role="dialog"]')) return;
+      // Хоткеи глохнут только из-за настоящего модального слоя (SPEC §10 п.2):
+      // drawer навигации и popover'ы живут в общем стеке слоёв, но модалками не являются.
+      if (getOpenModalCount('modal') > 0) return;
 
       const key = e.key.toLowerCase();
       const isS = e.code === 'KeyS' || key === 's' || key === 'ы';
@@ -2506,6 +2543,40 @@ export default function App() {
     );
   }
 
+  /**
+   * Общие пропсы навигации: одну и ту же панель рендерит либо поток (≥1024),
+   * либо off-canvas drawer (<1024) — разметка пунктов не дублируется.
+   * Выбор раздела/модуля/папки в режиме drawer сразу закрывает слой (FR-1).
+   */
+  const sidebarSharedProps = {
+    activeTabId,
+    tabs: visibleTabs,
+    installedModules: moduleService.getInstalledModules(dbState),
+    deadlineAttention: deadlineSummary.actionable,
+    visualEffects:
+      dbState.settings.visualEffects === 'reduced' ? ('reduced' as const) : ('glass' as const),
+    onToggleVisualEffects: () =>
+      updateDbState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          visualEffects: prev.settings.visualEffects === 'reduced' ? 'glass' : 'reduced'
+        }
+      })),
+    onSelectTab: (tabId: string) => {
+      setActiveTabId(tabId);
+      if (isDrawerBand(layoutBand)) closeNavDrawer();
+    },
+    onOpenModules: () => {
+      setIsModulesOpen(true);
+      if (isDrawerBand(layoutBand)) closeNavDrawer();
+    },
+    onOpenWorkspace: () => {
+      setIsWorkspaceModalOpen(true);
+      if (isDrawerBand(layoutBand)) closeNavDrawer();
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen w-screen bg-transparent text-slate-800 dark:text-slate-100 overflow-hidden font-sans">
       {/* 1. Header with Legal Entity Switcher & Save Status */}
@@ -2526,40 +2597,77 @@ export default function App() {
         onOpenEditEntity={(ent) => setEntityModalState({ isOpen: true, mode: 'edit', targetEntity: ent })}
         onOpenCloneEntity={(ent) => setEntityModalState({ isOpen: true, mode: 'clone', targetEntity: ent })}
         onDeleteEntity={handleDeleteEntity}
+        leading={
+          <button
+            ref={navHamburgerRef}
+            type="button"
+            data-testid="nav-hamburger"
+            onClick={() => setNavDrawerOpen((prev) => !prev)}
+            aria-label={navDrawerVisible ? 'Закрыть навигацию по разделам' : 'Открыть навигацию по разделам'}
+            aria-expanded={navDrawerVisible}
+            aria-controls={NAV_DRAWER_ID}
+            title={navDrawerVisible ? 'Закрыть навигацию по разделам' : 'Навигация по разделам'}
+            className="lg:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            {navDrawerVisible ? <X className="w-4 h-4" /> : <MenuIcon className="w-4 h-4" />}
+          </button>
+        }
       />
 
       <div className="flex flex-1 min-h-0">
-        <Sidebar
-          collapsed={Boolean(dbState.settings.sidebarCollapsed)}
-          onToggleCollapsed={() =>
-            updateDbState((prev) => ({
-              ...prev,
-              settings: {
-                ...prev.settings,
-                sidebarCollapsed: !prev.settings.sidebarCollapsed
+        {/* ≥1024: панель в потоке. 1024–1279 — рейл 64 с раскрытием 236, ≥1280 — как раньше. */}
+        {!isDrawerBand(layoutBand) && (
+          <Sidebar
+            {...sidebarSharedProps}
+            variant={isRailBand(layoutBand) ? 'rail' : 'inline'}
+            isRailExpanded={railExpanded}
+            collapsed={
+              isRailBand(layoutBand) ? !railExpanded : Boolean(dbState.settings.sidebarCollapsed)
+            }
+            onToggleCollapsed={() => {
+              if (isRailBand(layoutBand)) {
+                setRailExpanded((prev) => !prev);
+                return;
               }
-            }))
-          }
-          activeTabId={activeTabId}
-          tabs={visibleTabs}
-          installedModules={moduleService.getInstalledModules(dbState)}
-          deadlineAttention={deadlineSummary.actionable}
-          visualEffects={dbState.settings.visualEffects === 'reduced' ? 'reduced' : 'glass'}
-          onToggleVisualEffects={() =>
-            updateDbState((prev) => ({
-              ...prev,
-              settings: {
-                ...prev.settings,
-                visualEffects: prev.settings.visualEffects === 'reduced' ? 'glass' : 'reduced'
-              }
-            }))
-          }
-          onSelectTab={(tabId) => setActiveTabId(tabId)}
-          onOpenModules={() => setIsModulesOpen(true)}
-          onOpenWorkspace={() => setIsWorkspaceModalOpen(true)}
-        />
+              updateDbState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  sidebarCollapsed: !prev.settings.sidebarCollapsed
+                }
+              }));
+            }}
+          />
+        )}
 
-        <div className="flex flex-1 flex-col min-w-0 min-h-0">
+        {/* <1024: off-canvas drawer + затемнение. Фон инертится ниже, TitleBar — нет. */}
+        {navDrawerVisible && (
+          <>
+            <div
+              data-testid="nav-drawer-overlay"
+              aria-hidden="true"
+              onClick={closeNavDrawer}
+              className={`fixed inset-0 ${Z_INDEX.navOverlay} bg-slate-900/45 backdrop-blur-[2px]`}
+            />
+            <Sidebar
+              {...sidebarSharedProps}
+              variant="drawer"
+              collapsed={false}
+              onRequestClose={closeNavDrawer}
+            />
+          </>
+        )}
+
+        {/*
+          Колонка контента (меню, вкладки, рабочая область, статус-бар) на время
+          открытого drawer'а недоступна: `aria-hidden` + `inert` с фолбэком.
+          Гамбургер живёт в TitleBar и остаётся вне инертируемого поддерева (SPEC §10 п.2).
+        */}
+        <div
+          className="flex flex-1 flex-col min-w-0 min-h-0"
+          aria-hidden={navDrawerVisible ? true : undefined}
+          inert={navDrawerVisible ? true : undefined}
+        >
       {/* 2. Menu Bar */}
       <MenuBar
         onSave={() => void handleRetrySave()}

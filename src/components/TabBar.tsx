@@ -143,6 +143,11 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   const [isCustomMultiHeight, setIsCustomMultiHeight] = useState<boolean>(false);
   const [isResizing, setIsResizing] = useState(false);
+  /** Фактическое переполнение ленты вкладок: fade-маска только там, где есть скрытое. */
+  const [overflowEdges, setOverflowEdges] = useState<{ start: boolean; end: boolean }>({
+    start: false,
+    end: false
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const tabsScrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -154,6 +159,55 @@ export const TabBar: React.FC<TabBarProps> = ({
       // Ignore storage access errors in restricted file:// policies
     }
   }, [tabBarHeight]);
+
+  /** Пересчёт краёв переполнения по фактическим размерам ленты (без matchMedia). */
+  const updateOverflowEdges = useCallback(() => {
+    const strip = tabsScrollRef.current;
+    if (!strip) return;
+    const maxScrollLeft = strip.scrollWidth - strip.clientWidth;
+    const hasOverflow = maxScrollLeft > 1;
+    const next = {
+      start: hasOverflow && strip.scrollLeft > 1,
+      end: hasOverflow && strip.scrollLeft < maxScrollLeft - 1
+    };
+    setOverflowEdges((prev) =>
+      prev.start === next.start && prev.end === next.end ? prev : next
+    );
+  }, []);
+
+  useEffect(() => {
+    updateOverflowEdges();
+    const strip = tabsScrollRef.current;
+    if (!strip) return;
+    strip.addEventListener('scroll', updateOverflowEdges, { passive: true });
+    window.addEventListener('resize', updateOverflowEdges);
+    return () => {
+      strip.removeEventListener('scroll', updateOverflowEdges);
+      window.removeEventListener('resize', updateOverflowEdges);
+    };
+  }, [updateOverflowEdges, tabs.length, isSingleRow]);
+
+  useEffect(() => {
+    const rafId = requestAnimationFrame(updateOverflowEdges);
+    return () => cancelAnimationFrame(rafId);
+  }, [tabs, activeTabId, editingTabId, updateOverflowEdges]);
+
+  // Колесо конвертируется в горизонтальный скролл только при реальном переполнении.
+  // Native-слушатель нужен потому, что React вешает wheel пассивно (preventDefault невозможен).
+  useEffect(() => {
+    const strip = tabsScrollRef.current;
+    if (!strip || !isSingleRow) return;
+    const handleWheel = (event: WheelEvent) => {
+      const maxScrollLeft = strip.scrollWidth - strip.clientWidth;
+      if (maxScrollLeft <= 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+      updateOverflowEdges();
+    };
+    strip.addEventListener('wheel', handleWheel, { passive: false });
+    return () => strip.removeEventListener('wheel', handleWheel);
+  }, [isSingleRow, updateOverflowEdges, tabs.length]);
 
   // Keep active tab scrolled into view in 1-row mode
   useEffect(() => {
@@ -429,6 +483,18 @@ export const TabBar: React.FC<TabBarProps> = ({
     if (!isTabDragEvent(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    // Автоскролл ленты при перетаскивании к краю (иначе вкладку нельзя увести за видимую часть).
+    const strip = tabsScrollRef.current;
+    if (strip && strip.scrollWidth - strip.clientWidth > 1) {
+      const rect = strip.getBoundingClientRect();
+      const edgeZone = 36;
+      if (e.clientX < rect.left + edgeZone) {
+        strip.scrollLeft -= 18;
+      } else if (e.clientX > rect.right - edgeZone) {
+        strip.scrollLeft += 18;
+      }
+      updateOverflowEdges();
+    }
     const nextSlot = computeTabInsertSlot(e.clientX, e.clientY);
     if (nextSlot !== tabInsertSlotRef.current) {
       tabInsertSlotRef.current = nextSlot;
@@ -473,18 +539,33 @@ export const TabBar: React.FC<TabBarProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative z-30 bg-white/40 dark:bg-slate-900/55 backdrop-blur-xl border-b border-white/60 dark:border-slate-700/60 select-none flex flex-col shrink-0 transition-[height] duration-75"
+      className={`relative z-30 bg-white/40 dark:bg-slate-900/55 backdrop-blur-xl border-b border-white/60 dark:border-slate-700/60 select-none flex flex-col shrink-0 transition-[height] duration-75 ${
+        isSingleRow
+          ? ''
+          : isCustomMultiHeight
+            ? // Пользовательская высота не перезаписывается: ниже 1024 она только подрезается до 2 рядов.
+              'max-lg:max-h-[96px]'
+            : 'max-h-[240px] max-lg:max-h-[96px]'
+      }`}
       style={
         isSingleRow
           ? { height: 'auto' }
           : {
-              height: isCustomMultiHeight ? `${tabBarHeight}px` : 'auto',
-              maxHeight: isCustomMultiHeight ? undefined : '240px'
+              height: isCustomMultiHeight ? `${tabBarHeight}px` : 'auto'
             }
       }
     >
       {/* Tabs Row + Pinned Controls */}
       <div className={`flex ${isSingleRow ? 'items-center' : 'items-start'} min-w-0 flex-1 overflow-hidden`}>
+        {/* Обёртка нужна, чтобы fade-маски стояли по краям ленты, а не по краям всего ряда */}
+        <div className="relative flex flex-1 min-w-0">
+          {overflowEdges.start && (
+            <div
+              data-testid="tabbar-fade-start"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-white/95 to-transparent dark:from-slate-900/95"
+            />
+          )}
         {/* Tabs Strip: single horizontal row by default, or wrapped multi-row when expanded */}
         <div
           ref={tabsScrollRef}
@@ -736,6 +817,14 @@ export const TabBar: React.FC<TabBarProps> = ({
                 Лимит 20 вкладок
               </span>
             )
+          )}
+        </div>
+          {overflowEdges.end && (
+            <div
+              data-testid="tabbar-fade-end"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-white/95 to-transparent dark:from-slate-900/95"
+            />
           )}
         </div>
 

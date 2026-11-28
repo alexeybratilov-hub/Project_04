@@ -33,6 +33,30 @@
     --lg-blur: 22px;
     --lg-radius-chrome: 16px;
     --lg-radius-card: 22px;
+
+    /* ---------- Семантические токены текста / данных (SPEC 20261129-ot-mobile §5, NFR-1) ---------- */
+    --lg-text-primary: #0F172A;
+    --lg-text-secondary: #334155;
+    --lg-text-muted: #55657C;
+    --lg-text-micro: #475569;
+    --lg-accent: #2563EB;
+    --lg-accent-text: #1D4ED8;
+    --lg-accent-soft: rgba(37, 99, 235, 0.10);
+    --lg-data-surface-strong: #FFFFFF;
+    --lg-data-subtle: #F1F5F9;
+    --lg-border-strong: #7C8CA0;
+    --lg-focus-ring: #2563EB;
+
+    /* Статус-бар: тёмная «хромовая» полоса в обеих темах, цвета текста общие */
+    --lg-statusbar-bg: #111C2E;
+    --lg-statusbar-text: #CBD5E1;
+    --lg-statusbar-strong: #F1F5F9;
+    --lg-statusbar-muted: #94A3B8;
+    --lg-statusbar-sep: #7C8BA1;
+
+    /* Ширины контента */
+    --lg-content-max: 1360px;
+    --lg-prose-max: 520px;
   }
 
   .dark {
@@ -51,6 +75,20 @@
     --lg-inner-highlight: rgba(255, 255, 255, 0.06);
     --lg-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px -18px rgba(0, 0, 0, 0.65);
     --lg-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 26px 50px -26px rgba(0, 0, 0, 0.72);
+
+    /* Переопределение только тех токенов, у которых отличается тёмное значение */
+    --lg-text-primary: #F1F5F9;
+    --lg-text-secondary: #CBD5E1;
+    --lg-text-muted: #94A3B8;
+    --lg-text-micro: #CBD5E1;
+    --lg-accent: #60A5FA;
+    --lg-accent-text: #60A5FA;
+    --lg-accent-soft: rgba(59, 130, 246, 0.18);
+    --lg-data-surface-strong: #0F172A;
+    --lg-data-subtle: #1E293B;
+    --lg-border-strong: #64748B;
+    --lg-focus-ring: #60A5FA;
+    --lg-statusbar-bg: #0A101C;
   }
 
   body {

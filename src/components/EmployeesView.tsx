@@ -111,7 +111,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1560px] px-4 lg:px-6 py-5 space-y-4">
+      <div className="mx-auto w-full max-w-[var(--lg-content-max)] px-4 lg:px-6 py-5 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
@@ -181,7 +181,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           <div className="lg-card overflow-hidden">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="text-[10.5px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <tr className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   <th scope="col" className="px-4 py-2.5 font-medium">Сотрудник</th>
                   <th scope="col" className="px-4 py-2.5 font-medium">Должность / подразделение</th>
                   <th scope="col" className="px-4 py-2.5 font-medium">Дата приёма</th>
@@ -208,7 +208,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                           {item.name}
                         </button>
                         {item.dismissed && (
-                          <span className="ml-2 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          <span className="ml-2 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                             уволен
                             {item.dismissalDate ? ` ${formatIsoToDisplay(item.dismissalDate)}` : ''}
                           </span>
@@ -245,7 +245,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               {item.done}/{item.total}
                             </span>
                             {item.overdue > 0 && (
-                              <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                                 просрочено {item.overdue}
                               </span>
                             )}
