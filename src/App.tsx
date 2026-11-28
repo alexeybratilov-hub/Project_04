@@ -3522,6 +3522,12 @@ export default function App() {
                 Записей в таблице: <span className="font-mono tabular-nums">{tabToDel.rows.length}</span>
               </>
             }
+            /* P1 (20261129-ot-modal-scroll, цикл 1): список потерь (связи, шаблоны, теги,
+               документы) длиннее диалога — на 360×400 контент выше корня на 149 px, ни одного
+               скролл-элемента, все три кнопки футера вне экрана. `bodyScroll` даёт ровно один
+               слот прокрутки, отступы переехали с контента на него. */
+            bodyScroll
+            bodyClassName="p-5 space-y-4"
             footer={
               <>
                 <AppButton variant="secondary" size="sm" onClick={() => setPendingDeleteTabId(null)}>
@@ -3544,7 +3550,7 @@ export default function App() {
               </>
             }
           >
-            <div className="p-5 space-y-4 text-xs">
+            <div className="text-xs space-y-4">
               <div className="text-slate-600 dark:text-slate-300 leading-relaxed space-y-2 bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
                 {impact.affectedTabs.length > 0 && (
                   <p className="text-red-700 dark:text-red-300 font-medium">

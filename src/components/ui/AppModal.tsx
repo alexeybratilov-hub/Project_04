@@ -238,15 +238,23 @@ export const AppModal: React.FC<AppModalProps> = ({
               )}
               <div className="min-w-0">
                 {title && (
+                  /* Заголовок усечён `truncate` в узкой шапке («Блокировка редактирова…»),
+                     поэтому полный текст доступен в `title` (для строкового title). */
                   <h2
                     id={titleId}
                     className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
+                    title={typeof title === 'string' ? title : undefined}
                   >
                     {title}
                   </h2>
                 )}
                 {subtitle && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  /* Подзаголовок обрезается `truncate` в узкой шапке, поэтому полный
+                     текст доступен в `title` (для строкового subtitle). */
+                  <p
+                    className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5"
+                    title={typeof subtitle === 'string' ? subtitle : undefined}
+                  >
                     {subtitle}
                   </p>
                 )}

@@ -33,6 +33,12 @@ export const MasterJumpDialog: React.FC<MasterJumpDialogProps> = ({
       iconTone={isReinforced ? 'amber' : 'blue'}
       title={isReinforced ? 'Блокировка редактирования связанного поля' : 'Связанные данные'}
       subtitle={`Столбец: «${columnName}»`}
+      /* P1 (20261129-ot-modal-scroll, AC-3): `overflow-y-auto` без `flex-1`/`min-h-0`
+         не ограничивал высоту (`min-height:auto` = высота контента), поэтому на 360×400
+         диалог обрезался вместе с футером. `bodyScroll` даёт единственный слот прокрутки
+         и владеет паддингом; своего `overflow` у контента больше нет. */
+      bodyScroll
+      bodyClassName="p-5 space-y-4"
       footer={
         <>
           <AppButton variant="ghost" size="sm" onClick={onClose}>
@@ -45,7 +51,7 @@ export const MasterJumpDialog: React.FC<MasterJumpDialogProps> = ({
         </>
       }
     >
-      <div className="p-5 space-y-4 text-sm overflow-y-auto">
+      <div className="text-sm space-y-4">
         {isReinforced && (
           <StatusBanner
             variant="warning"
