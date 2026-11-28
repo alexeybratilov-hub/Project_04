@@ -5,6 +5,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* fix1 (NFR-4): «уплотнённая плотность таблиц» — ширина БЕЗ desktop-полосы.
+ * Встроенный `max-xl` = `width < 80rem`, то есть ровно 1280 px он не покрывает,
+ * а приёмка меряет и эту границу. `ot-narrow` включает 1280 явно. */
+@custom-variant ot-narrow (@media (width <= 1280px));
+
 /* Map the local variable fonts onto Tailwind's font utilities: `font-sans` on <body>
  * and `font-mono` everywhere must resolve to the bundled faces, not to system defaults. */
 @theme {

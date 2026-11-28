@@ -1631,12 +1631,16 @@ export const DataGrid: React.FC<DataGridProps> = ({
     executeInlineExcelPaste(text, anchor);
   };
 
-  /* SPEC §10.7: плотность 32/40 и шапка 36/40 включаются только ниже 1280.
+  /* SPEC §10.7 / NFR-4 (fix1): плотность 32/44 и 40/52 и шапка 36/40 включаются
+     на ширине ≤1280 (`ot-narrow`), на ≥1281 — прежний desktop-вид.
      Для ячеек таблицы CSS `height` работает как минимальная высота строки,
-     поэтому растущее содержимое (перенос в 2 строки) строку не обрезает. */
+     поэтому содержимое в 2 строки строку не обрезает: чтобы уложиться в 44/52,
+     вместе с полосой уменьшается и вертикальный внутренний отступ ячейки. */
   const cellPadClass =
-    rowDensity === 'compact' ? 'py-1 max-xl:h-[32px]' : 'py-2 max-xl:h-[40px]';
-  const headerHeightClass = rowDensity === 'compact' ? 'max-xl:h-9' : 'max-xl:h-10';
+    rowDensity === 'compact'
+      ? 'py-1 ot-narrow:py-0.5 ot-narrow:h-[32px]'
+      : 'py-2 ot-narrow:py-1 ot-narrow:h-[40px]';
+  const headerHeightClass = rowDensity === 'compact' ? 'ot-narrow:h-9' : 'ot-narrow:h-10';
 
   /* SPEC §10.5 / FR-4: ниже 1280 первый содержательный столбец закреплён справа от
      «#» (34 + 38 = 72 px) и получает минимум 120 px; ниже 768 закрепление снимается —
@@ -2042,7 +2046,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
                         data-col-id={column.id}
                         data-col-selected={colSelected ? 'true' : undefined}
                         style={{ width: colWidth, maxWidth: colWidth }}
-                        className={`group/th relative overflow-hidden pt-3 pb-1.5 px-1.5 border-r border-slate-200 dark:border-slate-700/80 cursor-pointer transition-colors align-top ${headerHeightClass} ${
+                        /* fix1: на ≤1280 нижний отступ шапки уменьшен, иначе содержимое
+                           (pt-3 + строка названия + pb-1.5) ровно заполняло h-9 и строка
+                           вырастала до 36.5 px вместо 36. */
+                        className={`group/th relative overflow-hidden pt-3 pb-1.5 ot-narrow:pb-1 px-1.5 border-r border-slate-200 dark:border-slate-700/80 cursor-pointer transition-colors align-top ${headerHeightClass} ${
                           colIndex === 0 ? firstContentHeaderStickyClass : ''
                         } ${
                           isDraggingCol
@@ -2170,7 +2177,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 className="min-w-0 flex-1 overflow-hidden"
                                 title={`${column.name} (двойной клик для переименования)`}
                               >
-                                <span className="line-clamp-3 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.25] text-[11.5px]">
+                                <span className="line-clamp-3 ot-narrow:line-clamp-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.25] text-[11.5px]">
                                   {column.name}
                                 </span>
                               </div>
@@ -2498,12 +2505,15 @@ export const DataGrid: React.FC<DataGridProps> = ({
                           /* SPEC §10.6 / AGENTS.md §5.1: порог переноса считается по ширине колонки.
                              ≥200 px — перенос (максимум 2 строки); <200 px — ellipsis + title.
                              ФИО / должность / подразделение переносятся всегда, многоточие запрещено,
-                             полный текст доступен в title ячейки. */
+                             полный текст доступен в title ячейки.
+                             fix1 (NFR-4): на ≤1280 перенос ограничен 2 строками и для «всегда
+                             переносимых» колонок — иначе длинное значение раздувает строку (дефект #7),
+                             полный текст остаётся в title обёртки. */
                           const alwaysWrappedColumn = isAlwaysWrappedColumn(column);
                           const wrapsCellText =
                             alwaysWrappedColumn || colWidth >= TEXT_WRAP_MIN_WIDTH;
                           const cellTextWrapClass = alwaysWrappedColumn
-                            ? 'whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0'
+                            ? 'whitespace-normal break-words [overflow-wrap:anywhere] ot-narrow:line-clamp-2 flex-1 min-w-0'
                             : wrapsCellText
                               ? 'line-clamp-2 whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0'
                               : 'truncate flex-1 min-w-0';
@@ -2606,7 +2616,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       }
                                     >
                                       <span
-                                        className={`line-clamp-4 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.35] text-[12px] ${
+                                        className={`line-clamp-4 ot-narrow:line-clamp-2 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.35] text-[12px] ${
                                           !relationValid
                                             ? 'font-medium text-amber-700 dark:text-amber-300'
                                             : value

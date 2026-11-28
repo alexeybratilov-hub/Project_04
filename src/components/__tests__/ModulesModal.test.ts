@@ -80,6 +80,39 @@ describe('B2a: ModulesModal — тело прокручивается, футе�
   });
 });
 
+/**
+ * fix1, дефекты VQA #4/#5:
+ *  - подзаголовок шапки обрезается `truncate` в AppModal, полный текст обязан быть в `title`;
+ *  - на <640 описание модуля получало 145 px (7 строк) при пустой правой половине карточки,
+ *    поэтому строка модуля переносится, а кнопка уходит на свою (полную) строку.
+ */
+describe('fix1: модули этапов — полный текст подзаголовка и переносимая строка модуля', () => {
+  const markup = render(
+    React.createElement(ModulesModal, {
+      isOpen: true,
+      onClose: () => {},
+      installed: ['staffing'],
+      rowCounts: { staffing: 12 },
+      onToggle: vi.fn()
+    })
+  );
+  const SUBTITLE =
+    'Каждый модуль — отдельный этап или точка контроля со своей вкладкой, шаблонами и сроками';
+
+  it('дублирует полный текст подзаголовка в title (визуально он обрезан)', () => {
+    expect(markup).toContain(`title="${SUBTITLE}"`);
+    expect(markup).toContain(SUBTITLE);
+  });
+
+  it('делает строку модуля flex-wrap и кнопку на всю ширину карточки ниже 640', () => {
+    expect(markup).toMatch(/class="flex flex-wrap items-start gap-3[^"]*"/);
+    const toggleButton = /<button[^>]*class="[^"]*max-sm:w-full[^"]*"[^>]*>(?:[\s\S]{0,200}?)Отключить<\/button>/.exec(
+      markup
+    );
+    expect(toggleButton).not.toBeNull();
+  });
+});
+
 describe('B2a: AppModal — обратная совместимость при bodyScroll=false', () => {
   const renderModal = (props: Partial<React.ComponentProps<typeof AppModal>> = {}) =>
     render(

@@ -31,6 +31,11 @@ const ICONS: Record<ModuleDefinition['icon'], React.ReactNode> = {
   incidents: <Blocks className="w-4 h-4" />
 };
 
+/* fix1 / P3-4: подзаголовок шапки обрезается по ширине диалога (`truncate` в AppModal),
+   поэтому полный текст доступен через `title`, а не теряется. */
+const SUBTITLE_TEXT =
+  'Каждый модуль — отдельный этап или точка контроля со своей вкладкой, шаблонами и сроками';
+
 export const ModulesModal: React.FC<ModulesModalProps> = ({
   isOpen,
   onClose,
@@ -46,7 +51,7 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
       icon={<Blocks className="w-5 h-5" />}
       iconTone="blue"
       title="Модули этапов"
-      subtitle="Каждый модуль — отдельный этап или точка контроля со своей вкладкой, шаблонами и сроками"
+      subtitle={<span title={SUBTITLE_TEXT}>{SUBTITLE_TEXT}</span>}
       bodyScroll
       bodyClassName="p-3 sm:p-5"
       footer={
@@ -62,7 +67,9 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
           return (
             <div
               key={module.id}
-              className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
+              /* fix1 / P3-5: строка модуля переносится — на <640 описание получает всю
+                 ширину карточки, а кнопка «Включить/Выключить» уходит на свою строку. */
+              className={`flex flex-wrap items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
                 enabled
                   ? 'border-blue-200 bg-blue-50/50 dark:border-blue-900 dark:bg-blue-950/20'
                   : 'border-slate-200 bg-white/60 dark:border-slate-800 dark:bg-slate-900/40'
@@ -109,7 +116,7 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
               <AppButton
                 variant={enabled ? 'secondary' : 'primary'}
                 size="sm"
-                className="shrink-0"
+                className="shrink-0 max-sm:w-full"
                 onClick={() => onToggle(module.id, !enabled)}
               >
                 {enabled ? 'Отключить' : (

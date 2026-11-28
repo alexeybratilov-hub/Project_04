@@ -2094,16 +2094,19 @@ export interface DeadlineFilterOptions {
 }
 
 /**
- * FR-8 (SPEC §10.8): опции и счётчики фильтров из самого состояния базы.
+ * FR-8 (SPEC §10.8, fix1): опции и счётчики фильтров из самого состояния базы.
  *
- * Зачем: события создаются по строкам, поэтому вкладка со столбцами
- * `deadline_control`, в которой ещё нет записей, не попадала в список опций и
- * обнуляла счётчики «Все таблицы (N)» / «Все сотрудники / записи (N)».
- * Здесь набор опций строится из состояния:
- *  - организации — те, у которых есть хотя бы одна вкладка с `deadline_control`;
- *  - вкладки — только вкладки с колонками `deadline_control`;
+ * Зачем: события создаются по строкам, поэтому пустые вкладки и вкладки без
+ * колонок `deadline_control` не попадали в список опций и обнуляли счётчики
+ * «Все таблицы (N)» / «Все сотрудники / записи (N)»; на реальной базе
+ * (0 столбцов `deadline_control`, 1 юрлицо, 7 вкладок) все три подписи были «(0)»
+ * и юрлица не было в селекте организации.
+ * Поэтому набор опций строится из состояния БЕЗ фильтра по `deadline_control`:
+ *  - организации — все юрлица состояния;
+ *  - вкладки — все вкладки этих юрлиц;
  *  - идентификаторы строк — строки этих вкладок, тем же `resolveSafeRowIdentifier`,
  *    что использует `collectDeadlineEvents` (иначе значение фильтра не совпало бы с данными).
+ * Каскад фильтров сохранён: `entityId`/`tabId` сужают набор для следующих селектов.
  * Активная организация читается из `dbState.tabs` — как в `collectDeadlineEvents`
  * и `hasAnyDeadlineControlColumn`, чтобы учитывать свежие правки до синхронизации.
  */
@@ -2128,10 +2131,6 @@ function collectDeadlineFilterOptionsFromState(
         : Array.isArray(entity.tabs)
           ? entity.tabs
           : [];
-    const deadlineTabs = entityTabs.filter((tab) =>
-      (tab.columns || []).some((c) => c.type === 'deadline_control')
-    );
-    if (deadlineTabs.length === 0) continue;
 
     if (!entitiesMap.has(entity.id)) {
       entitiesMap.set(
@@ -2141,7 +2140,7 @@ function collectDeadlineFilterOptionsFromState(
     }
     if (!matchesEntity(entity.id)) continue;
 
-    for (const tab of deadlineTabs) {
+    for (const tab of entityTabs) {
       const matchesTab = !filter?.tabId || filter.tabId === 'all' || filter.tabId === tab.id;
       if (matchesTab && !tabsMap.has(tab.id)) {
         tabsMap.set(tab.id, tab.name);

@@ -83,7 +83,18 @@ const FIELD_IDS = {
   snils: 'emp_snils'
 };
 
-export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
+interface EmployeeCardBodyProps extends EmployeeCardModalProps {
+  /* Обязателен: тело карточки рендерится только при выбранном сотруднике. */
+  employeeRow: Row;
+}
+
+/* P0 (VQA delta-1, D2): всё тело карточки вынесено в отдельный компонент.
+   Собственный ранний `return null` внутри модалки стоял ДО первого `useMemo`
+   (источник контекста по должности), поэтому при открытии карточки React видел
+   «Rendered more hooks than during the previous render» и ErrorBoundary
+   заменял приложение экраном «Приложение остановлено». Здесь `employeeRow`
+   обязателен, поэтому хуки `EmployeeCardBody` вызываются всегда безусловно. */
+const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
   isOpen,
   onClose,
   employeeRow,
@@ -172,7 +183,6 @@ export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
   }, [positionsTab]);
 
   useEffect(() => {
-    if (!employeeRow) return;
     setDraft({
       fio: String(employeeRow[FIELD_IDS.fio] ?? ''),
       tabNum: String(employeeRow[FIELD_IDS.tabNum] ?? ''),
@@ -199,14 +209,6 @@ export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
     }));
   }, [obligations]);
 
-  if (!employeeRow) {
-    return null;
-  }
-
-  const name = getEmployeeDisplayName(employeeRow, employeesTab);
-  const hireDate = getEmployeeHireDate(employeeRow);
-  const events = getEmployeeEvents(employeeEvents, employeeRow.id);
-  const dismissed = isEmployeeDismissed(employeeEvents, employeeRow.id);
   const resolvedContext = useMemo(
     () =>
       resolveEmployeeContext(allTabs && allTabs.length > 0 ? allTabs : [employeesTab], {
@@ -215,6 +217,11 @@ export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
       }),
     [allTabs, employeesTab, employeeRow, posColId, draft.position]
   );
+
+  const name = getEmployeeDisplayName(employeeRow, employeesTab);
+  const hireDate = getEmployeeHireDate(employeeRow);
+  const events = getEmployeeEvents(employeeEvents, employeeRow.id);
+  const dismissed = isEmployeeDismissed(employeeEvents, employeeRow.id);
   const currentPositionValue = String(employeeRow[posColId] ?? employeeRow.emp_position ?? '');
   const currentDeptValue = String(employeeRow[deptColId] ?? '');
   const dirty =
@@ -267,6 +274,14 @@ export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
           ? `Дата приёма: ${formatIsoToDisplay(hireDate)} · пакет: ${summary.done}/${summary.total}`
           : 'Укажите дату приёма, чтобы рассчитать сроки'
       }
+      /* P1 (VQA delta-2, D4): тело карточки длиннее экрана (1270 px контента на 320×640,
+         950 px на 1280), а диалог `max-h-[92vh]` + `overflow-y: hidden` обрезал низ:
+         «Рассчитать пакет», «Скачать пакет .ZIP», «Сформировать пакет» и «Закрыть»
+         были недостижимы мышью и тачем. `bodyScroll` даёт ровно один прокручиваемый
+         слот (`flex-1 min-h-0 overflow-y-auto`), шапка и футер остаются `shrink-0`.
+         Своего `overflow` у контента карточки нет, поэтому двойного скролла не возникает. */
+      bodyScroll
+      bodyClassName="p-4 sm:p-5"
       footer={
         <>
           <AppButton variant="secondary" size="sm" onClick={onClose}>
@@ -644,4 +659,13 @@ export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = ({
       </div>
     </AppModal>
   );
+};
+
+/* Публичный API не изменился: та же проп-структура и тот же экспорт.
+   Обёртка хуков не вызывает, поэтому порядок хуков в `EmployeeCardBody`
+   стабилен при любом сценарии открытия/закрытия карточки. */
+export const EmployeeCardModal: React.FC<EmployeeCardModalProps> = (props) => {
+  const { isOpen, employeeRow } = props;
+  if (!isOpen || !employeeRow) return null;
+  return <EmployeeCardBody {...props} employeeRow={employeeRow} />;
 };

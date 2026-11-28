@@ -126,40 +126,48 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               просрочки: {totals.overdue} · полностью закрыто: {totals.complete}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <label className="relative">
+          {/* fix1 / SC-1: тулбар модуля переносится и никогда не шире контейнера.
+              <640 поиск тянется на всю доступную ширину, второстепенные действия —
+              иконки с aria-label/title и хит-областью 36×36, главная кнопка
+              «Добавить сотрудника» всегда целиком в вьюпорте (своей строкой). */}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <label className="relative min-w-[120px] flex-1 sm:flex-none">
               <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Поиск по ФИО, должности…"
-                className="h-9 w-64 rounded-xl border border-white/70 dark:border-slate-700/60 bg-white/70 dark:bg-slate-900/60 pl-8 pr-3 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                className="h-9 w-full min-w-0 rounded-xl border border-white/70 dark:border-slate-700/60 bg-white/70 dark:bg-slate-900/60 pl-8 pr-3 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 sm:w-64"
                 aria-label="Поиск по сотрудникам"
               />
             </label>
             <button
               type="button"
               onClick={onOpenGrid}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/70 bg-white/70 px-3 text-xs font-medium text-slate-700 hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800"
+              title="Открыть табличное представление модуля"
+              aria-label="Таблица"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/70 bg-white/70 text-xs font-medium text-slate-700 hover:bg-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700/60 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800 sm:w-auto sm:px-3"
             >
-              <LayoutGrid className="w-4 h-4" />
-              Таблица
+              <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Таблица</span>
             </button>
             <button
               type="button"
               onClick={onEnsureAllPackages}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/70 bg-white/70 px-3 text-xs font-medium text-slate-700 hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800"
+              title="Рассчитать пакеты документов для всех сотрудников"
+              aria-label="Рассчитать пакеты"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/70 bg-white/70 text-xs font-medium text-slate-700 hover:bg-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700/60 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-800 sm:w-auto sm:px-3"
             >
-              <ClipboardCheck className="w-4 h-4" />
-              Рассчитать пакеты
+              <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Рассчитать пакеты</span>
             </button>
             <button
               type="button"
               onClick={onAddEmployee}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white hover:opacity-90 dark:bg-white dark:text-slate-900"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-white dark:text-slate-900"
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
               Добавить сотрудника
             </button>
           </div>
@@ -178,7 +186,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="lg-card overflow-hidden">
+          /* P2 (VQA delta-1, D3): таблица шире карточки на 320–480 (min-content ≈755 px),
+             а `.lg-card` (`overflow: hidden`) обрезала её без прокрутки — 4 из 6 колонок
+             были недостижимы. Назначенный горизонтальный скролл вешается на саму
+             карточку-контейнер (utility-слой Tailwind выше `@layer components`, поэтому
+             `overflow-x-auto` перекрывает `overflow: hidden` из `.lg-card`):
+             прокручивается только таблица, `document.documentElement.scrollWidth`
+             остаётся равен `clientWidth`. */
+          <div className="lg-card min-w-0 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">

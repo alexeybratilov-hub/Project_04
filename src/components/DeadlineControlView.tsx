@@ -135,6 +135,8 @@ interface DeadlineControlViewProps {
   todayIso?: string;
   focusSearchSignal?: number;
   initialFilter?: Partial<DeadlineViewFilterState>;
+  /** Открыть модалку «Нерабочие и праздничные дни» при монтировании (тестовый шов, как `initialFilter`). */
+  initialHolidaysModalOpen?: boolean;
   onJumpToEvent: (event: DeadlineEventItem) => void;
   onMarkCompletedToday: (event: DeadlineEventItem) => void;
   onUpdateHolidays: (nextHolidays: string[]) => void;
@@ -145,6 +147,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
   todayIso,
   focusSearchSignal = 0,
   initialFilter,
+  initialHolidaysModalOpen = false,
   onJumpToEvent,
   onMarkCompletedToday,
   onUpdateHolidays
@@ -153,7 +156,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
     ...DEFAULT_DEADLINE_VIEW_FILTER,
     ...(initialFilter || {})
   }));
-  const [isHolidaysModalOpen, setIsHolidaysModalOpen] = useState(false);
+  const [isHolidaysModalOpen, setIsHolidaysModalOpen] = useState(initialHolidaysModalOpen);
   const [singleHolidayInput, setSingleHolidayInput] = useState('');
   const [bulkHolidaysInput, setBulkHolidaysInput] = useState('');
   const [holidayYearFilter, setHolidayYearFilter] = useState<string>('all');
@@ -189,7 +192,18 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
   /* FR-8 (SPEC §10.8): опции и подписи «Все организации (N)» / «Все таблицы (N)» /
      «Все сотрудники / записи (N)» строятся из состояния базы — число в подписи и
      список опций берутся из одного массива, поэтому не расходятся. */
-  const filterOptions = useMemo(
+  /* D1 (VQA delta-1, P3): набор вкладок строился с уже применённым `tabId`,
+     поэтому после выбора вкладки селект «Исходная таблица» схлопывался до
+     «Все таблицы (1)» + выбранной вкладки (8 опций → 2) и переключиться на
+     другую вкладку напрямую было нельзя. Список вкладок берётся из scope
+     организации, выбор его не сужает; сужение по вкладке осталось только у
+     списка сотрудников / записей (`rowOptions`). */
+  const scopeOptions = useMemo(
+    () => getDeadlineFilterOptions(allEvents, { entityId: effectiveFilter.entityId }, dbState),
+    [allEvents, effectiveFilter.entityId, dbState]
+  );
+
+  const rowOptions = useMemo(
     () =>
       getDeadlineFilterOptions(
         allEvents,
@@ -448,8 +462,8 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
               value={effectiveFilter.entityId}
               onChange={(e) => handleEntityFilterChange(e.target.value)}
             >
-              <option value="all">Все организации ({filterOptions.entities.length})</option>
-              {filterOptions.entities.map((ent) => (
+              <option value="all">Все организации ({scopeOptions.entities.length})</option>
+              {scopeOptions.entities.map((ent) => (
                 <option key={ent.id} value={ent.id}>
                   {ent.name}
                 </option>
@@ -464,8 +478,8 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
               value={effectiveFilter.tabId}
               onChange={(e) => handleTabFilterChange(e.target.value)}
             >
-              <option value="all">Все таблицы ({filterOptions.tabs.length})</option>
-              {filterOptions.tabs.map((tab) => (
+              <option value="all">Все таблицы ({scopeOptions.tabs.length})</option>
+              {scopeOptions.tabs.map((tab) => (
                 <option key={tab.id} value={tab.id}>
                   {tab.name}
                 </option>
@@ -482,8 +496,8 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                 setFilter((prev) => ({ ...prev, rowIdentifier: e.target.value }))
               }
             >
-              <option value="all">Все сотрудники / записи ({filterOptions.rowIdentifiers.length})</option>
-              {filterOptions.rowIdentifiers.map((identifier) => (
+              <option value="all">Все сотрудники / записи ({rowOptions.rowIdentifiers.length})</option>
+              {rowOptions.rowIdentifiers.map((identifier) => (
                 <option key={identifier} value={identifier}>
                   {identifier}
                 </option>
@@ -813,13 +827,20 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
         iconTone="amber"
         title="Нерабочие и праздничные дни"
         subtitle="Учитываются при подсчёте рабочих дней для предупреждения о сроках (Сб и Вс исключаются автоматически)"
+        /* P1 (VQA delta-3, D6): контент модалки (746 px) выше диалога на мобильных вьюпортах,
+           а у диалога `overflow-y: hidden` — низ («Добавленные даты», «Готово») обрезался,
+           «Готово» была недостижима указателем. `bodyScroll` даёт ровно один прокручиваемый
+           слот (`flex-1 min-h-0 overflow-y-auto`), шапка и футер остаются `shrink-0`;
+           паддинг переехал с контента на этот слот, чтобы не удваиваться. */
+        bodyScroll
+        bodyClassName="p-4 sm:p-5"
         footer={
           <AppButton variant="primary" size="sm" onClick={() => setIsHolidaysModalOpen(false)}>
             Готово
           </AppButton>
         }
       >
-        <div className="p-4 space-y-4 text-xs">
+        <div className="space-y-4 text-xs">
           <StatusBanner variant="info" compact>
             Список хранится в базе данных приложения. Добавление или удаление праздничных дат сразу
             пересчитывает количество рабочих дней и статус «Скоро».
@@ -953,7 +974,9 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                 Нерабочие даты не добавлены. Учитываются только суббота и воскресенье.
               </div>
             ) : (
-              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+              /* D6: свой `max-h-48 overflow-y-auto` убран — единственный скролл это слот
+                 тела из `bodyScroll`, иначе список стал бы вторым вложенным скроллом. */
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
                 {visibleHolidays.map((iso) => (
                   <div
                     key={iso}

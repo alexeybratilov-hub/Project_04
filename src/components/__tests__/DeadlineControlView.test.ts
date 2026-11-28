@@ -2,7 +2,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { INITIAL_DATABASE_STATE } from '../../data/initialDatabase';
-import { collectDeadlineEvents, SYSTEM_DEADLINE_TAB_ID } from '../../services/deadlineService';
+import {
+  collectDeadlineEvents,
+  resolveSafeRowIdentifier,
+  SYSTEM_DEADLINE_TAB_ID
+} from '../../services/deadlineService';
 import { DatabaseState, Tab } from '../../types/database';
 import {
   DeadlineControlView,
@@ -346,7 +350,56 @@ describe('T-48: DeadlineControlView, TabBar system tab, and StatusBar', () => {
     expect(html).toContain('Таблица сроков 7');
   });
 
+  it('подписи фильтров и опции организации не нулевые без столбцов deadline_control (FR-8 fix1)', () => {
+    /* Демо-база: 1 юрлицо, 7 вкладок, 0 столбцов `deadline_control`.
+       До fix1 подписи были «(0)», а юрлица не было в селекте организации. */
+    const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
+    const html = renderToStaticMarkup(
+      React.createElement(DeadlineControlView, {
+        dbState: db,
+        todayIso: '2026-05-01',
+        onJumpToEvent: () => undefined,
+        onMarkCompletedToday: () => undefined,
+        onUpdateHolidays: () => undefined
+      })
+    );
+
+    expect(html).toContain('Все организации (1)');
+    expect(html).toContain('Все таблицы (7)');
+    expect(html).not.toContain('Все сотрудники / записи (0)');
+    expect(html).toMatch(/Все сотрудники \/ записи \(\d+\)/);
+
+    // Юрлицо присутствует в селекте организации.
+    const entityId = db.entities[0].id;
+    expect(html).toContain(`<option value="${entityId}">`);
+    expect(html).toContain(db.entities[0].profile.shortName);
+
+    // Все вкладки доступны в селекте «Исходная таблица».
+    db.tabs.forEach((tab) => {
+      expect(html).toContain(`<option value="${tab.id}">`);
+    });
+  });
+
   it('renders pinned non-draggable/non-deletable system tab in TabBar independently of 20-tab limit and StatusBar summary', () => {
+    /* fix1, дефект VQA #6: на 320 активная вкладка была 195 px в ленте 150 px и
+       обрезалась на 45 px. Вкладка больше не шире ленты (`max-w-full`), а подписи
+       системных вкладок усекаются вместо жёсткого `whitespace-nowrap`. */
+    const tabStripHtml = renderToStaticMarkup(
+      React.createElement(TabBar, {
+        tabs: [{ id: 'tab_a', name: 'Список работников', columns: [], rows: [], attachedDocs: [] }],
+        activeTabId: 'tab_a',
+        onSelectTab: () => undefined,
+        onAddTab: () => undefined,
+        onRenameTab: () => undefined,
+        onDeleteTab: () => undefined,
+        deadlineOverdueCount: 0,
+        deadlineDueSoonCount: 0
+      })
+    );
+    expect(tabStripHtml).toMatch(/class="group relative flex max-w-full items-center/);
+    expect(tabStripHtml).toContain('truncate min-w-0 max-w-[180px]');
+    expect(tabStripHtml).toContain('<span class="truncate min-w-0">Контроль сроков</span>');
+
     const userTabs: Tab[] = Array.from({ length: 20 }, (_, i) => ({
       id: `tab_${i + 1}`,
       name: `Таблица ${i + 1}`,
@@ -397,5 +450,134 @@ describe('T-48: DeadlineControlView, TabBar system tab, and StatusBar', () => {
     expect(statusBarHtml).toContain('>5<');
     expect(statusBarHtml).toContain('Требуют внимания:');
     expect(statusBarHtml).toContain('>2<');
+  });
+});
+
+function optionsOfSelect(html: string, ariaLabel: string): string[] {
+  const select = new RegExp(
+    `<select[^>]*aria-label="${ariaLabel}"[^>]*>([\\s\\S]*?)</select>`
+  ).exec(html);
+  expect(select).not.toBeNull();
+  return [...select![1].matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
+}
+
+describe('fix2: фильтр «Исходная таблица» не схлопывается после выбора (D1, P3)', () => {
+  /* До fix2 набор опций строился с уже применённым `tabId`, поэтому после выбора
+     вкладки в селекте оставались «Все таблицы (1)» и сама выбранная вкладка
+     (8 опций → 2): переключиться на другую вкладку напрямую было нельзя. */
+  const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
+  const selectedTab = db.tabs.find((tab) => tab.rows.length > 0) || db.tabs[0];
+
+  const renderWithTab = (tabId: string) =>
+    renderToStaticMarkup(
+      React.createElement(DeadlineControlView, {
+        dbState: db,
+        todayIso: '2026-05-01',
+        initialFilter: { tabId },
+        onJumpToEvent: () => undefined,
+        onMarkCompletedToday: () => undefined,
+        onUpdateHolidays: () => undefined
+      })
+    );
+
+  it('сохраняет все вкладки в списке после выбора одной из них', () => {
+    expect(db.tabs.length).toBeGreaterThan(2);
+    const html = renderWithTab(selectedTab.id);
+
+    const tabValues = optionsOfSelect(html, 'Исходная таблица');
+    // «Все таблицы» + все вкладки организации — выбор не сужает набор.
+    expect(tabValues).toHaveLength(db.tabs.length + 1);
+    expect(tabValues[0]).toBe('all');
+    db.tabs.forEach((tab) => expect(tabValues).toContain(tab.id));
+    // Подпись счётчика показывает полный scope, а не «(1)».
+    expect(html).toContain(`Все таблицы (${db.tabs.length})`);
+    expect(html).not.toContain('Все таблицы (1)');
+  });
+
+  it('показывает тот же набор вкладок и без выбора вкладки', () => {
+    const withSelection = optionsOfSelect(renderWithTab(selectedTab.id), 'Исходная таблица');
+    const withoutSelection = optionsOfSelect(renderWithTab('all'), 'Исходная таблица');
+    expect(withSelection).toEqual(withoutSelection);
+  });
+
+  it('сужает по выбранной вкладке только список сотрудников / записей', () => {
+    const html = renderWithTab(selectedTab.id);
+    const expectedIdentifiers = new Set(
+      selectedTab.rows
+        .map((row, idx) => resolveSafeRowIdentifier(row, selectedTab, idx + 1))
+        .filter(Boolean)
+    );
+    expect(expectedIdentifiers.size).toBeGreaterThan(0);
+
+    const rowValues = optionsOfSelect(html, 'Сотрудник или объект');
+    expect(rowValues).toHaveLength(expectedIdentifiers.size + 1);
+    expectedIdentifiers.forEach((identifier) =>
+      expect(rowValues).toContain(identifier as string)
+    );
+    expect(html).toContain(`Все сотрудники / записи (${expectedIdentifiers.size})`);
+  });
+});
+
+/**
+ * P1 (VQA delta-3, D6): модалка «Нерабочие и праздничные дни» рендерила тело «сырыми»
+ * детьми `AppModal`, у диалога `overflow-y: hidden` и `max-h-[92vh]` (на ≤480 — 100dvh),
+ * поэтому на 320×568 терялось 180 px, на 320×640 и 360×640 — 108 px: секция
+ * «Добавленные даты» и кнопка «Готово» уходили за нижнюю границу экрана.
+ *
+ * Структурная гарантия: тело — ровно один прокручиваемый слот `flex-1 min-h-0
+ * overflow-y-auto` с паддингом обёртки, шапка и футер — `shrink-0` вне слота,
+ * а у внутреннего списка праздников больше нет своего `max-h-48 overflow-y-auto`
+ * (второго вложенного скролла нет).
+ */
+describe('P1 D6: тело модалки праздников прокручивается, «Готово» остаётся в футере', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(DeadlineControlView, {
+      dbState: buildUiTestDatabase(),
+      todayIso: '2026-05-01',
+      initialHolidaysModalOpen: true,
+      onJumpToEvent: () => undefined,
+      onMarkCompletedToday: () => undefined,
+      onUpdateHolidays: () => undefined
+    })
+  );
+
+  it('оборачивает тело в единственный слот overflow-y-auto + min-h-0, футер shrink-0 и «Готово»', () => {
+    // Модалка — последний узел разметки вида: считаем слоты только внутри диалога.
+    const dialogHtml = html.slice(html.indexOf('role="dialog"'));
+    // Ровно один прокручиваемый слот и одно ограничение высоты — двойного скролла нет.
+    expect(dialogHtml.match(/overflow-y-auto/g)).toHaveLength(1);
+    expect(dialogHtml.match(/min-h-0/g)).toHaveLength(1);
+    // Внутренний список праздников больше не ограничивает свою высоту.
+    expect(dialogHtml).not.toContain('max-h-48');
+
+    // Слот — дочерний узел диалога, контент лежит в нём без собственного паддинга.
+    const bodyStart = dialogHtml.indexOf(
+      '<div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5"><div class="space-y-4 text-xs">'
+    );
+    expect(bodyStart).toBeGreaterThan(-1);
+
+    // Шапка — до тела, футер — после тела и вне прокручиваемого слота.
+    const headerMatch =
+      /<div class="flex items-center justify-between px-6 py-4 [^"]*shrink-0[^"]*">/.exec(
+        dialogHtml
+      );
+    expect(headerMatch).not.toBeNull();
+    expect(headerMatch!.index).toBeLessThan(bodyStart);
+
+    const footerMatch =
+      /<div class="flex flex-wrap items-center justify-end gap-3 px-6 py-3\.5 [^"]*shrink-0">/.exec(
+        dialogHtml
+      );
+    expect(footerMatch).not.toBeNull();
+    const footerStart = footerMatch!.index;
+    expect(footerStart).toBeGreaterThan(bodyStart);
+    expect(dialogHtml.slice(footerStart)).toContain('Готово');
+
+    // «Добавленные даты» и «Готово» — по разную сторону от слота: кнопка всегда на экране.
+    const addedDatesIndex = dialogHtml.indexOf('Добавленные даты');
+    expect(addedDatesIndex).toBeGreaterThan(bodyStart);
+    expect(addedDatesIndex).toBeLessThan(footerStart);
+    // Высота диалога не тронута — правило «не выше 92vh» сохранено.
+    expect(dialogHtml).toContain('max-h-[92vh]');
   });
 });

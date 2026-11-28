@@ -594,7 +594,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 onKeyDown={(e) => handleSystemTabKeyDown(e, 0, SYSTEM_DASHBOARD_TAB_ID)}
                 onClick={() => onSelectTab(SYSTEM_DASHBOARD_TAB_ID)}
                 title="Системная вкладка «Главная» — сводка по базе, срокам и документам"
-                className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer border shrink-0 select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`relative flex max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer border shrink-0 select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isSystemActive
                     ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-xs font-semibold'
                     : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 font-medium'
@@ -630,7 +630,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   onKeyDown={(e) => handleSystemTabKeyDown(e, 1, SYSTEM_DEADLINE_TAB_ID)}
                   onClick={() => onSelectTab(SYSTEM_DEADLINE_TAB_ID)}
                   title="Системная вкладка «Контроль сроков» — сводка по всем организациям и таблицам (нельзя удалить или переместить)"
-                  className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer border shrink-0 select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  className={`relative flex max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer border shrink-0 select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     isSystemActive
                       ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-xs font-semibold'
                       : 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 font-medium'
@@ -652,7 +652,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     }`}
                     aria-hidden="true"
                   />
-                  <span className="whitespace-nowrap">Контроль сроков</span>
+                  <span className="truncate min-w-0">Контроль сроков</span>
                   <span
                     className={`text-[10px] tabular-nums px-1.5 py-0.5 rounded-full font-mono font-semibold ${
                       hasOverdue
@@ -715,7 +715,9 @@ export const TabBar: React.FC<TabBarProps> = ({
                 onMouseEnter={(e) => schedulePreview(tab, e.currentTarget)}
                 onMouseLeave={schedulePreviewHide}
                 onFocus={() => closePreview()}
-                className={`group relative flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer border shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                /* fix1 / SC-1: вкладка не шире ленты — иначе активную нельзя полностью
+                   прокрутить в видимость (на 320 она была 195 px в ленте 150 px). */
+                className={`group relative flex max-w-full items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer border shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isActive
                     ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 border-blue-400/70 dark:border-blue-600/80 shadow-xs font-semibold ring-1 ring-blue-500/20'
                     : 'bg-white/60 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 border-slate-300/80 dark:border-slate-700/80 hover:border-slate-400'
@@ -765,7 +767,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     e.stopPropagation();
                     startRename(tab);
                   }}
-                  className="truncate max-w-[180px] whitespace-nowrap text-xs select-none"
+                  className="truncate min-w-0 max-w-[180px] whitespace-nowrap text-xs select-none"
                   title={`${tab.name} (двойной клик — переименовать, перетаскивание — переместить)`}
                 >
                   {tab.name}

@@ -43,6 +43,7 @@ import {
   previewConversionToDeadline,
   previewScalarConversion,
   resolveDeadlineEventTarget,
+  resolveSafeRowIdentifier,
   RF_PRODUCTION_CALENDAR_2026,
   RF_PRODUCTION_CALENDAR_2027,
   selectTopPopoverNotifications,
@@ -1170,6 +1171,55 @@ describe('T-48: System Deadline Control aggregation, filtering, target resolutio
     ]);
   });
 
+  it('counts organisations, tables and rows from dbState without any deadline_control column (FR-8 fix1)', () => {
+    /* Реальная (демо) база: 1 юрлицо, 7 вкладок, 34 строки и НИ ОДНОГО столбца
+       `deadline_control`. Прежнее правило «только вкладки с deadline_control»
+       давало «Все организации (0) / Все таблицы (0)» и пустой селект организации. */
+    const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
+    expect(db.entities).toHaveLength(1);
+    expect(db.tabs).toHaveLength(7);
+    expect(
+      db.tabs.some((tab) => tab.columns.some((col) => col.type === 'deadline_control'))
+    ).toBe(false);
+
+    const events = collectDeadlineEvents(db, { todayIso: '2026-05-01' });
+    expect(events).toHaveLength(0);
+
+    const options = getDeadlineFilterOptions(events, undefined, db);
+    expect(options.entities).toHaveLength(1);
+    expect(options.entities[0].id).toBe(db.entities[0].id);
+    expect(options.entities[0].name).toBe(db.entities[0].profile.shortName);
+    expect(options.tabs.map((t) => t.id).sort()).toEqual(db.tabs.map((t) => t.id).sort());
+    expect(options.tabs).toHaveLength(7);
+
+    // «Сотрудники / записи» — идентификаторы строк этих же вкладок.
+    const expectedIdentifiers = new Set<string>();
+    db.tabs.forEach((tab) => {
+      tab.rows.forEach((row, idx) => {
+        const identifier = resolveSafeRowIdentifier(row, tab, idx + 1);
+        if (identifier) expectedIdentifiers.add(identifier);
+      });
+    });
+    expect(expectedIdentifiers.size).toBeGreaterThan(0);
+    expect(options.rowIdentifiers).toEqual(
+      Array.from(expectedIdentifiers).sort((a, b) => a.localeCompare(b, 'ru'))
+    );
+
+    // Каскад сохранён: фильтр по организации не сужает набор вкладок, фильтр по вкладке — сужает.
+    expect(
+      getDeadlineFilterOptions(events, { entityId: db.entities[0].id }, db).tabs
+    ).toHaveLength(7);
+    expect(
+      getDeadlineFilterOptions(events, { entityId: 'all', tabId: 'tab_med' }, db).tabs.map(
+        (t) => t.id
+      )
+    ).toEqual(['tab_med']);
+
+    // Обратная совместимость без dbState не изменилась: опций из событий нет.
+    expect(getDeadlineFilterOptions(events).entities).toHaveLength(0);
+    expect(getDeadlineFilterOptions(events).tabs).toHaveLength(0);
+  });
+
   it('resolves target by exact IDs across entities/tabs and fails safely when row, tab, column, or entity is deleted', () => {
     const db = buildMultiEntityDeadlineDb();
     const events = collectDeadlineEvents(db, { todayIso: '2026-05-01' });
@@ -1679,5 +1729,3 @@ describe('T-49: Notification keys, top-10 popover selection, session deduplicati
     expect(diffWorkingDays('2026-05-08', '2026-05-12', withBoth)).toBe(1);
   });
 });
-
-
