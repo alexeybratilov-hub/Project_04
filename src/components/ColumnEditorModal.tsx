@@ -127,25 +127,25 @@ export const FromDeadlinePreviewPanel: React.FC<{
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
         <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-          <div className="text-[10px] text-slate-500">Всего строк</div>
+          <div className="text-[11px] text-slate-500">Всего строк</div>
           <div className="text-sm font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
             {preview.totalRows}
           </div>
         </div>
         <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-          <div className="text-[10px] text-emerald-700 dark:text-emerald-300">Перенесётся</div>
+          <div className="text-[11px] text-emerald-700 dark:text-emerald-300">Перенесётся</div>
           <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
             {preview.convertedCount}
           </div>
         </div>
         <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-          <div className="text-[10px] text-slate-500">Пустых ячеек</div>
+          <div className="text-[11px] text-slate-500">Пустых ячеек</div>
           <div className="text-sm font-bold font-mono tabular-nums text-slate-600 dark:text-slate-300">
             {preview.emptyCount}
           </div>
         </div>
         <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800">
-          <div className="text-[10px] text-red-700 dark:text-red-300">Без значения / потеря</div>
+          <div className="text-[11px] text-red-700 dark:text-red-300">Без значения / потеря</div>
           <div className="text-sm font-bold font-mono tabular-nums text-red-700 dark:text-red-300">
             {preview.lostDataCount}
           </div>
@@ -1170,7 +1170,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                           )}
 
                           <span
-                            className={`text-[10px] px-2 py-0.5 rounded font-medium shrink-0 ${
+                            className={`text-[11px] px-2 py-0.5 rounded font-medium shrink-0 ${
                               isDeadline
                                 ? 'bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -1181,7 +1181,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
 
                           {isDeadline && (
                             <span
-                              className="text-[10px] text-slate-500 dark:text-slate-400 truncate hidden md:inline-block"
+                              className="text-[11px] text-slate-500 dark:text-slate-400 truncate hidden md:inline-block"
                               title={formatDeadlineConfigShortSummary(col.deadlineConfig)}
                             >
                               {formatDeadlineConfigShortSummary(col.deadlineConfig)}
@@ -1189,7 +1189,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                           )}
 
                           {isRelation && masterTab && (
-                            <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium truncate bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 hidden md:inline-block">
+                            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-medium truncate bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 hidden md:inline-block">
                               → {masterTab.name} ({masterCol?.name || 'ключ'})
                             </span>
                           )}
@@ -1235,7 +1235,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                             className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700"
                             title="Ширина столбца в пикселях"
                           >
-                            <span className="text-[10px] text-slate-400">Ширина:</span>
+                            <span className="text-[11px] text-slate-400">Ширина:</span>
                             <input
                               type="number"
                               min={60}
@@ -1245,7 +1245,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                               onChange={(e) => handleWidthChange(col.id, e.target.value)}
                               className="w-11 bg-transparent text-right font-mono tabular-nums text-[11px] font-semibold text-slate-700 dark:text-slate-200 outline-hidden"
                             />
-                            <span className="text-[10px] text-slate-400">px</span>
+                            <span className="text-[11px] text-slate-400">px</span>
                           </div>
 
                           <div className="flex items-center gap-0.5">
@@ -1541,13 +1541,13 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <div className="text-[10px] text-slate-500">Всего строк</div>
+                    <div className="text-[11px] text-slate-500">Всего строк</div>
                     <div className="text-sm font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                       {conversionPreview.toDeadline.totalRows}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                    <div className="text-[10px] text-emerald-700 dark:text-emerald-300">
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
                       Распознано дат
                     </div>
                     <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
@@ -1555,13 +1555,13 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <div className="text-[10px] text-slate-500">Пустых ячеек</div>
+                    <div className="text-[11px] text-slate-500">Пустых ячеек</div>
                     <div className="text-sm font-bold font-mono tabular-nums text-slate-600 dark:text-slate-300">
                       {conversionPreview.toDeadline.emptyCount}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
-                    <div className="text-[10px] text-amber-800 dark:text-amber-300">
+                    <div className="text-[11px] text-amber-800 dark:text-amber-300">
                       Нераспознанных
                     </div>
                     <div className="text-sm font-bold font-mono tabular-nums text-amber-800 dark:text-amber-300">
@@ -1617,13 +1617,13 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <div className="text-[10px] text-slate-500">Всего строк</div>
+                    <div className="text-[11px] text-slate-500">Всего строк</div>
                     <div className="text-sm font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
                       {conversionPreview.scalar.totalRows}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                    <div className="text-[10px] text-emerald-700 dark:text-emerald-300">
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
                       Преобразуется
                     </div>
                     <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
@@ -1631,13 +1631,13 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <div className="text-[10px] text-slate-500">Пустых ячеек</div>
+                    <div className="text-[11px] text-slate-500">Пустых ячеек</div>
                     <div className="text-sm font-bold font-mono tabular-nums text-slate-600 dark:text-slate-300">
                       {conversionPreview.scalar.emptyCount}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800">
-                    <div className="text-[10px] text-red-700 dark:text-red-300">
+                    <div className="text-[11px] text-red-700 dark:text-red-300">
                       Несовместимых
                     </div>
                     <div className="text-sm font-bold font-mono tabular-nums text-red-700 dark:text-red-300">

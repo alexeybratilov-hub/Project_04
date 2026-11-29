@@ -344,7 +344,7 @@ export const NewTabModal: React.FC<NewTabModalProps> = ({
                 <Key className="w-4 h-4 text-amber-500 shrink-0" />
                 <div>
                   <div className="font-semibold">Сделать мастер-таблицей</div>
-                  <div className="text-[10px] text-slate-500">Сможет отдавать столбцы другим таблицам</div>
+                  <div className="text-[11px] text-slate-500">Сможет отдавать столбцы другим таблицам</div>
                 </div>
               </label>
             </div>
@@ -439,7 +439,7 @@ export const NewTabModal: React.FC<NewTabModalProps> = ({
                   className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
                 >
                   <span className="font-medium text-slate-800 dark:text-slate-200">{col.name}</span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">({getColumnTypeLabel(col.type)})</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">({getColumnTypeLabel(col.type)})</span>
                   <button
                     type="button"
                     onClick={() => setExtraCols((prev) => prev.filter((c) => c.id !== col.id))}

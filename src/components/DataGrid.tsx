@@ -2177,7 +2177,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 className="min-w-0 flex-1 overflow-hidden"
                                 title={`${column.name} (двойной клик для переименования)`}
                               >
-                                <span className="line-clamp-3 ot-narrow:line-clamp-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.25] text-[11.5px]">
+                                {/* B2-5 (SC-3, шапка ≥ 1281 px ≤ 51 px): заголовок ограничен двумя
+                                    строками вместо трёх — 48 px при кегле 12 px; полное имя столбца
+                                    остаётся в title родителя (строкой выше). */}
+                                <span className="line-clamp-2 ot-narrow:line-clamp-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-[1.25] text-[12px]">
                                   {column.name}
                                 </span>
                               </div>
@@ -2273,7 +2276,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
                         <div className="space-y-2 text-xs">
                           <div>
-                            <label className="block text-[10px] text-slate-500 mb-0.5">Название:</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Название:</label>
                             <input
                               type="text"
                               placeholder="Например: Стаж работы"
@@ -2292,7 +2295,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                           </div>
 
                           <div>
-                            <label className="block text-[10px] text-slate-500 mb-0.5">Тип данных:</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Тип данных:</label>
                             <select
                               value={quickColType}
                               onChange={(e) => setQuickColType(e.target.value as ColumnType)}
@@ -2324,7 +2327,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 setIsQuickAddOpen(false);
                                 onOpenColumnEditor();
                               }}
-                              className="px-2 py-1.5 text-[10px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
+                              className="px-2 py-1.5 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
                               title="Открыть расширенный редактор структуры"
                             >
                               Все опции...
@@ -2683,7 +2686,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       }`}
                                       title={model.tooltip}
                                     >
-                                      <div className="flex flex-wrap items-center justify-between gap-1">
+                                      {/* B2-5 (NFR-4, строка ≤ 44 px): внутренние зазоры ячейки срока
+                                          уменьшены на 4 px — содержимое укладывается в 190,6 px из 193 px,
+                                          бейдж 11 px остаётся в одну строку. */}
+                                      <div className="flex flex-wrap items-center justify-between gap-0.5">
                                         <div className="flex items-center gap-1 min-w-0">
                                           {model.hasRawOriginal && (
                                             <AlertTriangle
@@ -2704,7 +2710,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                           </span>
                                           {model.isManual && (
                                             <span
-                                              className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9.5px] font-medium shrink-0"
+                                              className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium shrink-0"
                                               title="Следующая дата задана вручную"
                                             >
                                               ручн.
@@ -2712,9 +2718,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                           )}
                                         </div>
 
-                                        <div className="flex items-center gap-1 shrink-0">
+                                        <div className="flex items-center gap-0.5 shrink-0">
                                           <span
-                                            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold leading-none whitespace-nowrap ${model.badgeToneClasses}`}
+                                            className={`inline-flex items-center px-1 py-0.5 rounded border text-[11px] font-semibold leading-none whitespace-nowrap ${model.badgeToneClasses}`}
                                           >
                                             {model.badgeLabel}
                                           </span>
@@ -2738,7 +2744,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                                 rowIndex
                                               );
                                             }}
-                                            className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
+                                            className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
                                             title="Редактировать фактическую и плановую даты"
                                             aria-label="Редактировать срок"
                                           >
@@ -2748,7 +2754,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       </div>
 
                                       {model.secondaryText && (
-                                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate leading-tight">
+                                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight">
                                           {model.secondaryText}
                                         </div>
                                       )}
@@ -3024,14 +3030,14 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                     onDeleteRows([row.id]);
                                     setConfirmDeleteRowId(null);
                                   }}
-                                  className="px-1.5 py-0.5 bg-red-600 text-white rounded text-[10px] font-semibold hover:bg-red-700 cursor-pointer"
+                                  className="px-1.5 py-0.5 bg-red-600 text-white rounded text-[11px] font-semibold hover:bg-red-700 cursor-pointer"
                                 >
                                   Удал.
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteRowId(null)}
-                                  className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded text-[10px] cursor-pointer"
+                                  className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded text-[11px] cursor-pointer"
                                 >
                                   Нет
                                 </button>
@@ -3074,7 +3080,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                   {visibleRows.length > 0 && currentTab.columns.some((c) => c.name.trim().length > 0) && (
                     <tr className="bg-slate-50/60 dark:bg-slate-800/30 border-t border-dashed border-slate-200 dark:border-slate-800">
                       <td className="sticky left-0 z-10 bg-slate-50 dark:bg-slate-800 w-[34px] px-1.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800/80"></td>
-                      <td className="sticky left-[34px] z-10 bg-slate-50 dark:bg-slate-800 w-[38px] px-1 py-1.5 text-center font-mono text-[10px] text-slate-400 border-r border-slate-200/60 dark:border-slate-800/80">
+                      <td className="sticky left-[34px] z-10 bg-slate-50 dark:bg-slate-800 w-[38px] px-1 py-1.5 text-center font-mono text-[11px] text-slate-400 border-r border-slate-200/60 dark:border-slate-800/80">
                         +
                       </td>
                       {currentTab.columns.map((column) => {

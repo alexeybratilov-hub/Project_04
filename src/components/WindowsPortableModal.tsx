@@ -318,7 +318,7 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
             Для устранения предупреждения «Windows защитила ваш компьютер» (SmartScreen) при тиражировании на рабочие места
             подпишите собранный <code className="font-mono text-blue-600 dark:text-blue-400">OT-Baza.exe</code> корпоративным или публичным сертификатом (OV/EV, например GlobalSign/DigiCert/корпоративный УЦ):
           </p>
-          <pre className="p-3 bg-slate-900 text-slate-200 font-mono text-[10.5px] rounded-lg overflow-x-auto leading-relaxed border border-slate-800 select-all">
+          <pre className="p-3 bg-slate-900 text-slate-200 font-mono text-[11px] rounded-lg overflow-x-auto leading-relaxed border border-slate-800 select-all">
 {`signtool.exe sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f company_cert.pfx /p <PASSWORD> OT-Baza.exe
 signtool.exe verify /pa /v OT-Baza.exe
 powershell -Command "Get-FileHash OT-Baza.exe -Algorithm SHA256"`}

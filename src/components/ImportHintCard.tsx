@@ -39,10 +39,10 @@ export const ImportHintCard: React.FC<ImportHintCardProps> = ({ currentTab }) =>
               <Check className="w-3 h-3 text-emerald-600" />
               <span>Формат колонок вкладки «{currentTab.name}»</span>
             </div>
-            <p className="text-slate-500 text-[10px] leading-relaxed">
+            <p className="text-slate-500 text-[11px] leading-relaxed">
               Рекомендуемые названия столбцов в файле Excel для точного автосопоставления:
             </p>
-            <div className="p-1.5 bg-slate-50 dark:bg-slate-800/60 rounded font-mono text-[10px] text-slate-700 dark:text-slate-300 select-all overflow-x-auto whitespace-nowrap">
+            <div className="p-1.5 bg-slate-50 dark:bg-slate-800/60 rounded font-mono text-[11px] text-slate-700 dark:text-slate-300 select-all overflow-x-auto whitespace-nowrap">
               {columnNames}
             </div>
           </div>

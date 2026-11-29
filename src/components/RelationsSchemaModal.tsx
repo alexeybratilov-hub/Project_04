@@ -113,7 +113,7 @@ export const RelationsSchemaModal: React.FC<RelationsSchemaModalProps> = ({
           )}
           <span>Аудит целостности</span>
           {auditReport.totalIssues > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-mono tabular-nums font-bold">
+            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[11px] font-mono tabular-nums font-bold">
               {auditReport.totalIssues}
             </span>
           )}
@@ -168,14 +168,14 @@ export const RelationsSchemaModal: React.FC<RelationsSchemaModalProps> = ({
                           <div className="font-semibold text-slate-900 dark:text-slate-100 truncate mt-0.5">
                             {rel.masterTab.name}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
                             поле: «{rel.masterColName}»
                           </div>
                         </button>
 
                         <div className="px-2 flex flex-col items-center justify-center text-slate-400">
                           <ArrowRight className="w-4 h-4 text-blue-500" />
-                          <span className="text-[9px] font-mono text-blue-600 dark:text-blue-400 font-medium">1:N</span>
+                          <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400 font-medium">1:N</span>
                         </div>
 
                         <button
@@ -193,7 +193,7 @@ export const RelationsSchemaModal: React.FC<RelationsSchemaModalProps> = ({
                           <div className="font-semibold text-slate-900 dark:text-slate-100 truncate mt-0.5">
                             {rel.dependentTab.name}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
                             поле: «{rel.dependentColName}»
                           </div>
                         </button>

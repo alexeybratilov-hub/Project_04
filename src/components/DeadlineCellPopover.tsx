@@ -283,7 +283,7 @@ export const DeadlineCellPopover: React.FC<DeadlineCellPopoverProps> = ({
             <button
               type="button"
               onClick={() => setDraft((prev) => ({ ...prev, rawOriginal: '' }))}
-              className="text-[10px] text-amber-700 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
+              className="text-[11px] text-amber-700 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
               title="Убрать сохранённый нераспознанный текст"
             >
               Очистить
@@ -367,7 +367,7 @@ export const DeadlineCellPopover: React.FC<DeadlineCellPopoverProps> = ({
             className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
           />
           {draft.manualWasAutoReset && !draft.manualNextDate && (
-            <p className="text-[10.5px] text-blue-600 dark:text-blue-400">
+            <p className="text-[11px] text-blue-600 dark:text-blue-400">
               Прежняя ручная дата сброшена для пересчёта от новой фактической даты.
             </p>
           )}
@@ -408,7 +408,7 @@ export const DeadlineCellPopover: React.FC<DeadlineCellPopoverProps> = ({
               {previewEval.effectiveNextDate ? (
                 <>
                   {formatIsoToDisplay(previewEval.effectiveNextDate)}{' '}
-                  <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] font-sans text-slate-500 dark:text-slate-400">
                     ({previewEval.nextDateSource === 'manual' ? 'вручную' : 'авто'})
                   </span>
                 </>
@@ -423,14 +423,14 @@ export const DeadlineCellPopover: React.FC<DeadlineCellPopoverProps> = ({
             <span className="text-slate-500 dark:text-slate-400">Текущий статус:</span>
             <div className="flex items-center gap-1.5">
               <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10.5px] font-semibold ${getDeadlineStatusToneClasses(
+                className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-semibold ${getDeadlineStatusToneClasses(
                   previewEval.status
                 )}`}
               >
                 {previewEval.statusLabel}
               </span>
               {previewEval.effectiveNextDate && (
-                <span className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                   ({formatDaysHint(previewEval.daysRemaining, previewEval.config.warningDayType)})
                 </span>
               )}

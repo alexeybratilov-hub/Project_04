@@ -134,7 +134,7 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
                         {targetTab.name}
                       </span>
                       {targetTab.isMaster && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
                           Мастер
                         </span>
                       )}
@@ -180,7 +180,7 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
                             <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
                               {mCol.name}
                             </div>
-                            <div className="text-[10px] mt-0.5">
+                            <div className="text-[11px] mt-0.5">
                               {existingCol ? (
                                 existingCol.type === 'relation' &&
                                 existingCol.relation?.masterTabId === masterTab.id ? (

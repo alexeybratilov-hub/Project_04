@@ -103,7 +103,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
         {leading}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="w-5 h-5 rounded bg-blue-600 flex items-center justify-center text-white font-bold text-[10px]">
+          <div className="w-5 h-5 rounded bg-blue-600 flex items-center justify-center text-white font-bold text-[11px]">
             ОТ
           </div>
           <span className="font-semibold text-slate-100 tracking-tight whitespace-nowrap">
@@ -129,7 +129,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               {entityLabel}
             </span>
             {activeEntity.profile.inn && (
-              <span className="hidden lg:inline text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
+              <span className="hidden lg:inline text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
                 · ИНН {activeEntity.profile.inn}
               </span>
             )}
@@ -318,7 +318,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <button
                 type="button"
                 onClick={onRetrySave}
-                className="px-2 py-0.5 bg-red-600 hover:bg-red-500 text-white rounded text-[10px] font-semibold cursor-pointer"
+                className="px-2 py-0.5 bg-red-600 hover:bg-red-500 text-white rounded text-[11px] font-semibold cursor-pointer"
               >
                 Повторить
               </button>
@@ -345,7 +345,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <button
                 type="button"
                 onClick={onRetrySave}
-                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-500 text-white rounded text-[10px] font-semibold cursor-pointer"
+                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-500 text-white rounded text-[11px] font-semibold cursor-pointer"
               >
                 Повторить
               </button>
@@ -366,7 +366,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             {formattedTime && (
               <>
                 <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="text-[10px] text-slate-400 font-mono tabular-nums">
+                <span className="text-[11px] text-slate-400 font-mono tabular-nums">
                   {formattedTime}
                 </span>
               </>

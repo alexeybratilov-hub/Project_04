@@ -89,16 +89,16 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
                   <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
                     {module.title}
                   </span>
-                  <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     вкладка: {module.tabName}
                   </span>
                   {rows > 0 && (
-                    <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-900/70 dark:text-slate-300">
+                    <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-900/70 dark:text-slate-300">
                       записей: {rows}
                     </span>
                   )}
                   {enabled && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                       <Check className="w-3 h-3" />
                       включён
                     </span>
@@ -108,7 +108,7 @@ export const ModulesModal: React.FC<ModulesModalProps> = ({
                   {module.description}
                 </p>
                 {!enabled && rows > 0 && (
-                  <p className="mt-1 text-[10.5px] text-amber-700 dark:text-amber-300">
+                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
                     Данные модуля остаются в базе — при включении вкладка появится снова.
                   </p>
                 )}

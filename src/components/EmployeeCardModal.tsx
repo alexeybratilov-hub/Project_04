@@ -316,7 +316,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 ФИО
               </span>
               <input
@@ -327,7 +327,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               />
             </label>
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Табельный №
               </span>
               <input
@@ -338,7 +338,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               />
             </label>
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Должность (профессия)
               </span>
               {positionOptions.length > 0 ? (
@@ -369,7 +369,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               )}
             </label>
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Подразделение
               </span>
               <input
@@ -381,7 +381,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               />
             </label>
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Дата приёма
               </span>
               <input
@@ -392,7 +392,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               />
             </label>
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 СНИЛС
               </span>
               <input
@@ -408,7 +408,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               <div className="font-semibold text-slate-800 dark:text-slate-200 flex flex-wrap items-center gap-2">
                 <span>Условия труда по должности (29н / 766н)</span>
                 {resolvedContext.soutClass && (
-                  <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 font-mono text-[10px]">
+                  <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 font-mono text-[11px]">
                     СОУТ {resolvedContext.soutClass}
                   </span>
                 )}
@@ -425,7 +425,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
                   <span>{resolvedContext.ppeNormSummary}</span>
                 </div>
               )}
-              <div className="text-[10.5px] leading-snug text-amber-700 dark:text-amber-300/90 pt-1 border-t border-slate-200/80 dark:border-slate-700/60">
+              <div className="text-[11px] leading-snug text-amber-700 dark:text-amber-300/90 pt-1 border-t border-slate-200/80 dark:border-slate-700/60">
                 {OCCUPATION_NORMS_DISCLAIMER}
               </div>
             </div>
@@ -449,7 +449,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               key={item.label}
               className="rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2"
             >
-              <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 {item.label}
               </div>
               <div className={`text-xl font-semibold tabular-nums ${item.tone}`}>{item.value}</div>
@@ -472,7 +472,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
             <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               События
             </h3>
-            <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
               {events.length ? `записей: ${events.length}` : 'нет событий'}
             </span>
           </div>
@@ -482,7 +482,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               {events.map((event) => (
                 <li
                   key={event.id}
-                  className="flex items-center justify-between gap-2 text-[11.5px] text-slate-700 dark:text-slate-200"
+                  className="flex items-center justify-between gap-2 text-[12px] text-slate-700 dark:text-slate-200"
                 >
                   <span className="font-medium">{EMPLOYEE_EVENT_LABELS[event.type]}</span>
                   <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -496,7 +496,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
 
           <div className="flex flex-wrap items-end gap-2 pt-1">
             <label className="block">
-              <span className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Событие
               </span>
               <select
@@ -510,7 +510,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               </select>
             </label>
             <label className="block">
-              <span className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Дата
               </span>
               <input
@@ -521,7 +521,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
               />
             </label>
             <label className="block flex-1 min-w-[140px]">
-              <span className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
                 Примечание
               </span>
               <input
@@ -589,21 +589,21 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                          <span className="text-[13px] font-medium text-slate-800 dark:text-slate-100">
                             {item.title}
                           </span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${TONE_CLASSES[tone]}`}
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE_CLASSES[tone]}`}
                           >
                             {TONE_LABEL[tone]}
                           </span>
                           {item.generatedDocId && (
-                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                               документ сформирован
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                           {item.dueDate ? `Срок: ${formatIsoToDisplay(item.dueDate)}` : 'Без срока'}
                           {item.periodicityMonths ? ` · каждые ${item.periodicityMonths} мес.` : ''}
                           {item.legalBasis ? ` · ${item.legalBasis}` : ''}

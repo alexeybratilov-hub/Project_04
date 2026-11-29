@@ -126,7 +126,7 @@ export const BatchGenerationReportPanel: React.FC<BatchGenerationReportPanelProp
                             {err.tagNames.map((t) => (
                               <code
                                 key={t}
-                                className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 font-mono text-[10px] text-red-800 dark:text-red-200 break-all"
+                                className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 font-mono text-[11px] text-red-800 dark:text-red-200 break-all"
                               >
                                 {t}
                               </code>
@@ -179,7 +179,7 @@ export const BatchGenerationReportPanel: React.FC<BatchGenerationReportPanelProp
                         {ok.rowIdentifier}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 truncate max-w-[220px]">
+                    <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 truncate max-w-[220px]">
                       {ok.fileName}
                     </span>
                   </div>

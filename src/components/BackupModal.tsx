@@ -586,7 +586,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                           {showExportPassphrase ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         </AppButton>
                       </div>
-                      <p className="sm:col-span-2 text-[10.5px] text-amber-700 dark:text-amber-300">
+                      <p className="sm:col-span-2 text-[11px] text-amber-700 dark:text-amber-300">
                         Пароль не сохраняется в системе — при утере расшифровка файла невозможна.
                       </p>
                     </div>

@@ -59,10 +59,10 @@ export const TabPreviewPopover: React.FC<TabPreviewPopoverProps> = ({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="truncate text-[12.5px] font-semibold text-slate-900 dark:text-slate-50">
+          <div className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-50">
             {title}
           </div>
-          <div className="truncate text-[10.5px] text-slate-500 dark:text-slate-400">
+          <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
             {moduleLabel || 'Пользовательская таблица'}
           </div>
         </div>
@@ -77,7 +77,7 @@ export const TabPreviewPopover: React.FC<TabPreviewPopoverProps> = ({
         </button>
       </div>
 
-      <div className="mt-2 flex items-center gap-3 text-[10.5px] text-slate-500 dark:text-slate-400">
+      <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1">
           <Rows3 className="w-3.5 h-3.5" />
           <span className="tabular-nums">{rows.length}</span> записей
@@ -105,7 +105,7 @@ export const TabPreviewPopover: React.FC<TabPreviewPopoverProps> = ({
         </p>
       )}
 
-      <div className="mt-2 text-[10px] text-slate-400 dark:text-slate-500">
+      <div className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
         Нажмите, чтобы открыть · Esc — закрыть
       </div>
     </div>,

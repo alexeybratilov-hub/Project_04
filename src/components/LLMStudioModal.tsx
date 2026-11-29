@@ -643,7 +643,7 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
                       : 'Внимание: открытые персональные данные будут отправлены внешнему провайдеру.'}
                   </p>
                   {anonymizePii && (
-                    <p className="text-[10.5px] leading-snug text-amber-900/70 dark:text-amber-300/70">
+                    <p className="text-[11px] leading-snug text-amber-900/70 dark:text-amber-300/70">
                       {PII_MASKING_NOTES}
                     </p>
                   )}
@@ -901,7 +901,7 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
                       {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
                   </div>
-                  <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                     Для защиты учётных данных ключ хранится только в оперативной памяти сессии и не записывается на диск или в кэш браузера.
                   </p>
                 </div>

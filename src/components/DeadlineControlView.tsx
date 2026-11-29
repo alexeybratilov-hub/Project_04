@@ -416,7 +416,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                 >
                   <span>{chip.label}</span>
                   <span
-                    className={`font-mono tabular-nums text-[10px] px-1 rounded ${
+                    className={`font-mono tabular-nums text-[11px] px-1 rounded ${
                       isSelected
                         ? 'bg-white/20 text-inherit font-bold'
                         : 'bg-black/5 dark:bg-white/10 font-semibold'
@@ -441,7 +441,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
               title="Настроить список пользовательских нерабочих и праздничных дней для расчёта рабочих дней"
             >
               <span>Праздничные дни</span>
-              <span className="font-mono tabular-nums text-[10px] px-1 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+              <span className="font-mono tabular-nums text-[11px] px-1 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                 {holidays.length}
               </span>
             </AppButton>
@@ -716,7 +716,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                       </span>
                       {hasRawOriginal && !actualDisp && !nextDisp && (
                         <span
-                          className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-amber-700 dark:text-amber-300"
+                          className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"
                           title={`Исходное нераспознанное значение: ${evaluation.value._rawOriginal}`}
                         >
                           <AlertTriangle className="w-3 h-3 shrink-0" />
@@ -741,7 +741,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                           </span>
                           {evaluation.nextDateSource === 'manual' && (
                             <span
-                              className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9.5px] font-medium"
+                              className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium"
                               title="Следующая плановая дата задана вручную"
                             >
                               ручн.
@@ -756,7 +756,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                       <div className="text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {periodicityLabel}
                       </div>
-                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         предупр. за {evaluation.config.warningValue}{' '}
                         {evaluation.config.warningDayType === 'working' ? 'раб. дн.' : 'кал. дн.'}
                       </div>
@@ -764,11 +764,11 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                     <td className="px-3 py-2 border-r border-slate-200/60 dark:border-slate-800/80 align-top">
                       <div className="flex flex-col items-start gap-0.5">
                         <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10.5px] font-semibold leading-none whitespace-nowrap ${toneClasses}`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-semibold leading-none whitespace-nowrap ${toneClasses}`}
                         >
                           {evaluation.statusLabel}
                         </span>
-                        <span className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           {remainingHint}
                         </span>
                       </div>
@@ -853,7 +853,7 @@ export const DeadlineControlView: React.FC<DeadlineControlViewProps> = ({
                 <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                   Производственный календарь РФ (ст. 112 ТК РФ и переносы)
                 </div>
-                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Добавляет официальные праздничные и перенесённые выходные дни без дублей.
                 </div>
               </div>

@@ -350,7 +350,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
                           <p className="font-semibold text-slate-800 dark:text-slate-100 break-words leading-snug">
                             {doc.fileName}
                           </p>
-                          <p className="text-[10px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                          <p className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
                             {doc.sizeFormatted} · {doc.uploadDate}
                             {doc.relatedTabName ? ` · ${doc.relatedTabName}` : ''}
                           </p>

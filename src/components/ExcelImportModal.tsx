@@ -434,12 +434,12 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
               <div className="mt-2 space-y-1 max-h-36 overflow-y-auto">
                 <p className="text-[11px] font-semibold">Список расхождений:</p>
                 {discrepancies.slice(0, 10).map((d, idx) => (
-                  <p key={idx} className="text-[10px] font-mono">
+                  <p key={idx} className="text-[11px] font-mono">
                     Строка {d.rowNumber}: {d.reason || `в поле «${d.columnName}» указано «${String(d.value)}», которого нет в мастере «${d.masterTabName}»`}.
                   </p>
                 ))}
                 {discrepancies.length > 10 && (
-                  <p className="text-[10px] italic">...и ещё {discrepancies.length - 10} несовпадений.</p>
+                  <p className="text-[11px] italic">...и ещё {discrepancies.length - 10} несовпадений.</p>
                 )}
               </div>
             )}
@@ -619,7 +619,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                         <div className="truncate flex-1">
                           <span className="font-medium text-slate-800 dark:text-slate-200">{col.name}</span>
                           {isRelation && (
-                            <span className="ml-1.5 text-[10px] text-blue-600 dark:text-blue-400 font-mono">
+                            <span className="ml-1.5 text-[11px] text-blue-600 dark:text-blue-400 font-mono">
                               (связан)
                             </span>
                           )}

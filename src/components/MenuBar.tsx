@@ -939,7 +939,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <span className="hidden lg:inline text-[11px] font-medium">Сроки</span>
               <span
                 data-testid="deadline-indicator-count"
-                className={`px-1.5 py-0 rounded-full text-[10px] font-mono tabular-nums font-bold leading-4 ${badgeToneClass}`}
+                className={`px-1.5 py-0 rounded-full text-[11px] font-mono tabular-nums font-bold leading-4 ${badgeToneClass}`}
               >
                 {actionableCount}
               </span>
@@ -1149,7 +1149,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                           {ev.columnName}
                         </div>
                         <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10.5px] font-semibold leading-none whitespace-nowrap shrink-0 ${toneClasses}`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-semibold leading-none whitespace-nowrap shrink-0 ${toneClasses}`}
                         >
                           {ev.evaluation.statusLabel}
                         </span>
@@ -1172,7 +1172,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                             {nextDisp || '—'}
                           </span>
                           {ev.evaluation.nextDateSource === 'manual' && (
-                            <span className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9.5px] font-medium">
+                            <span className="px-1 py-0 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium">
                               ручн.
                             </span>
                           )}
