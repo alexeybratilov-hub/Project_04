@@ -68,4 +68,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $item = Get-Item $Output
 Write-Host ("Готово: {0} ({1:N0} КБ)" -f $item.FullName, ($item.Length / 1KB))
-Write-Host "Проверка логики: $Output --selftest %TEMP%\ot-native-check"
+# Каталог отчёта отдельный от каталога сборки и раскрыт здесь, а не в cmd-синтаксисе
+# %TEMP%: в PowerShell переменные окружения так не подставляются.
+$selftestDir = Join-Path $env:TEMP "ot-native-selftest"
+Write-Host ("Проверка логики: & '{0}' --selftest '{1}'" -f $Output, $selftestDir)

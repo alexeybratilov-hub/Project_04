@@ -168,12 +168,18 @@ namespace OtBaza
 
             try
             {
-                string root = string.IsNullOrWhiteSpace(targetDirectory)
+                // Переданный каталог — только место для отчёта и прогона: сам он не
+                // удаляется никогда, потому что рядом может лежать сам EXE или данные
+                // пользователя. Работаем в собственном подкаталоге run и чистим только его.
+                bool ownRoot = string.IsNullOrWhiteSpace(targetDirectory);
+                string root = ownRoot
                     ? Path.Combine(Path.GetTempPath(), "ot-baza-native-selftest-" + DateTime.Now.ToString("HHmmss"))
-                    : targetDirectory;
-                selftestRoot = root;
+                    : Path.Combine(targetDirectory, "run");
+                selftestRoot = ownRoot ? root : targetDirectory;
                 if (Directory.Exists(root)) Directory.Delete(root, true);
                 Directory.CreateDirectory(root);
+                log.AppendLine("каталог прогона: " + root);
+                log.AppendLine("каталог отчёта: " + selftestRoot);
 
                 Catalog catalog = Catalog.Load();
                 check(catalog.Modules.Count == 7, "каталог модулей: 7 записей");
