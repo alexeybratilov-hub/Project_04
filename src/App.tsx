@@ -49,6 +49,12 @@ import {
 import { getOpenModalCount } from './components/ui/modalStack';
 import { Z_INDEX } from './components/ui/zIndex';
 import { isDrawerBand, isRailBand, useLayoutBand } from './utils/layoutBand';
+import {
+  MasterJumpAttemptCounts,
+  masterJumpAttemptKey,
+  registerMasterJumpAttempt,
+  resetMasterJumpAttempts
+} from './utils/masterJumpAttempts';
 
 import { AuditLogFieldChange, Column, DatabaseState, EmployeeEvent, EmployeeEventType, LegalEntity, LegalEntityProfile, Row, Tab } from './types/database';
 import {
@@ -285,6 +291,10 @@ export default function App() {
     currentValue: '',
     attemptCount: 0
   });
+  // Ephemeral (session-only) attempt counters of the master jump dialog, keyed by
+  // `activeEntityId:relationColumnId` (column ids repeat across legal entities). Never persisted:
+  // not part of DatabaseState.
+  const masterJumpAttemptCountsRef = useRef<MasterJumpAttemptCounts>({});
 
   const showThrottledErrorToast = useCallback(
     (msg: string) => {
@@ -1400,15 +1410,26 @@ export default function App() {
       if (match) targetMasterRowId = match.id;
     }
 
-    setMasterJumpInfo((prev) => ({
+    // Attempt counter is per relation column of the current legal entity and lives for the whole
+    // session: reopening the dialog (the previous one is already closed by "Нет, остаться"/Esc) must
+    // keep growing, so the reinforced warning becomes reachable on the 2nd attempt. Column ids are
+    // the same in every legal entity, so the counter key must include the entity
+    // (20261129-ot-masterjump-attempt).
+    const attempt = registerMasterJumpAttempt(
+      masterJumpAttemptCountsRef.current,
+      masterJumpAttemptKey(dbState.activeEntityId, column.id)
+    );
+    masterJumpAttemptCountsRef.current = attempt.counts;
+
+    setMasterJumpInfo({
       isOpen: true,
       masterTab,
       columnName: column.name,
       currentValue,
       targetMasterRowId,
       targetMasterTabId: masterTab?.id,
-      attemptCount: prev.isOpen && prev.columnName === column.name ? prev.attemptCount + 1 : 1
-    }));
+      attemptCount: attempt.attemptCount
+    });
   };
 
   const handleConfirmJumpToMaster = () => {
@@ -1418,6 +1439,8 @@ export default function App() {
         highlightRowTemporarily(masterJumpInfo.targetMasterRowId);
       }
     }
+    // Confirmed jump means the user went to the master tab: attempt counters start over.
+    masterJumpAttemptCountsRef.current = resetMasterJumpAttempts();
     setMasterJumpInfo((prev) => ({ ...prev, isOpen: false }));
   };
 
