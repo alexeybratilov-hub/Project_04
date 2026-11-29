@@ -66,6 +66,7 @@ import {
   useFileDropZone,
   useToast
 } from './ui';
+import { Z_INDEX } from './ui/zIndex';
 
 export type TemplatesModalScope = 'tab' | 'all' | 'archive';
 
@@ -106,6 +107,125 @@ interface TemplatesModalProps {
   onSaveTemplates: (templates: DocumentTemplate[]) => void;
   onRecordGeneratedDoc?: (payload: RecordGeneratedDocPayload) => Promise<string> | void;
 }
+
+/* ------------------------------------------------------------------------- *
+ * 20261129-ot-templates-360, цикл исправления 1 (независимый Visual QA, D1/D4)
+ *
+ * D1: на <768 правая панель (форма редактора, каталог тегов) стоит в потоке
+ *     НИЖЕ всего списка шаблонов — до 2–3 экранов от вьюпорта, а собственного
+ *     скролла у неё нет (единственный скролл — слот тела `AppModal`). Команда
+ *     «Новый шаблон / Загрузить .DOCX / Редактировать / Каталог тегов»
+ *     срабатывала, но результат оказывался вне видимой области: пользователь
+ *     видел только исчезновение футера. Панель обязана быть обнаруживаемой,
+ *     поэтому после её появления слот прокручивается к её верху, а фокус
+ *     уходит в первый интерактивный элемент той же панели (иначе фокус и
+ *     «то, что показали», разъезжаются).
+ *
+ * Ниже — чистые функции и DOM-хелперы, чтобы поведение было проверяемым
+ * без jsdom (`TemplatesModalRevealContract.test.ts`) и чтобы не заводить
+ * второй механизм прокрутки рядом с `bodyScroll`.
+ * ------------------------------------------------------------------------- */
+
+/** Снимок полей формы редактора — база сравнения для dirty-guard (D4). */
+export interface TemplateEditorSnapshot {
+  templateType: DocumentTemplateType;
+  name: string;
+  tabId: string;
+  category: string;
+  naming: string;
+  content: string;
+  /**
+   * Имя исходного .docx. Для текстового шаблона ВСЕГДА `''`:
+   * у текстовых `draftDocx === null`, а `fileName` непустой.
+   */
+  sourceFileName: string;
+}
+
+/**
+ * «Грязный» ли черновик редактора относительно стартовой снимки.
+ *
+ * D4: `sourceFileName` сравнивается только для DOCX-черновика. У текстовых
+ * шаблонов `draftDocx = null` → `''`, а в стартовой снимке лежал
+ * `tpl.sourceFileName || tpl.fileName` (`Шаблон_Приказ_О_Приёме.docx`) —
+ * сравнение давало «Черновик изменён» и активную «Сохранить» сразу после
+ * открытия редактора, до единой правки.
+ */
+export const isTemplateEditorDirty = (
+  draft: TemplateEditorSnapshot,
+  hasNewDocxUpload: boolean,
+  initial: TemplateEditorSnapshot | null
+): boolean => {
+  if (!initial) return false;
+  if (draft.templateType !== initial.templateType) return true;
+  if (draft.name !== initial.name) return true;
+  if (draft.tabId !== initial.tabId) return true;
+  if (draft.category !== initial.category) return true;
+  if (draft.naming !== initial.naming) return true;
+  if (draft.content !== initial.content) return true;
+  if (hasNewDocxUpload) return true;
+  return draft.templateType === 'docx' && draft.sourceFileName !== initial.sourceFileName;
+};
+
+/** Зазор между верхом панели и низом прилипшего оверлея (мобильный тулбар). */
+const PANEL_TOP_GAP = 8;
+
+const PANEL_FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not(:disabled)',
+  'input:not(:disabled):not([type="hidden"])',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+/**
+ * Новая позиция прокрутки слота тела, при которой верх панели оказывается
+ * под прилипшим оверлеем (мобильный тулбар), но не выше и не ниже предела.
+ * Одна прокрутка: результат сразу конечный, без промежуточных шагов.
+ */
+export const computePanelScrollTop = (args: {
+  scrollTop: number;
+  slotTop: number;
+  panelTop: number;
+  stickyOffset: number;
+  maxScrollTop: number;
+}): number => {
+  const desired =
+    args.scrollTop + (args.panelTop - args.slotTop) - args.stickyOffset - PANEL_TOP_GAP;
+  return Math.min(Math.max(desired, 0), Math.max(args.maxScrollTop, 0));
+};
+
+/** Ближайший прокручиваемый предок панели — слот тела `AppModal` (`bodyScroll`). */
+const findScrollSlot = (panel: HTMLElement | null): HTMLElement | null => {
+  if (!panel || typeof window === 'undefined') return null;
+  let node: HTMLElement | null = panel.parentElement;
+  while (node) {
+    const style = window.getComputedStyle(node);
+    if (
+      /(auto|scroll)/.test(style.overflowY) &&
+      node.scrollHeight - node.clientHeight > 1
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+};
+
+/** Высота sticky-оверлеев слота, реально прилипших к его верху (мобильный тулбар). */
+const scrollOverlayOffset = (slot: HTMLElement): number => {
+  if (typeof window === 'undefined') return 0;
+  const slotTop = slot.getBoundingClientRect().top;
+  return Array.from(slot.querySelectorAll<HTMLElement>('[data-scroll-overlay]')).reduce(
+    (acc, el) => {
+      if (el.offsetHeight === 0) return acc;
+      const style = window.getComputedStyle(el);
+      if (style.position !== 'sticky' && style.position !== 'fixed') return acc;
+      return el.getBoundingClientRect().top <= slotTop + 1 ? acc + el.offsetHeight : acc;
+    },
+    0
+  );
+};
 
 export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   isOpen,
@@ -152,15 +272,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   const [draftDocx, setDraftDocx] = useState<DraftDocxData | null>(null);
   const [docxDropError, setDocxDropError] = useState<string | null>(null);
 
-  const [editorInitialDraft, setEditorInitialDraft] = useState<{
-    templateType: DocumentTemplateType;
-    name: string;
-    tabId: string;
-    category: string;
-    naming: string;
-    content: string;
-    sourceFileName: string;
-  } | null>(null);
+  const [editorInitialDraft, setEditorInitialDraft] = useState<TemplateEditorSnapshot | null>(
+    null
+  );
   const [editorErrors, setEditorErrors] = useState<{
     name?: string;
     content?: string;
@@ -175,6 +289,12 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   const prevOpenRef = useRef(false);
   const isSavingEditorRef = useRef(false);
   const docxFileInputRef = useRef<HTMLInputElement | null>(null);
+  /* D1: панель (форма редактора ИЛИ каталог тегов) — цель программного скролла
+     и перевода фокуса. Живёт одна из двух одновременно, поэтому ref один. */
+  const revealPanelRef = useRef<HTMLElement | null>(null);
+  const setRevealPanel = useCallback((node: HTMLElement | null) => {
+    revealPanelRef.current = node;
+  }, []);
   // In-memory cache of binary .docx templates for web-preview / current session
   const sessionDocxBuffersRef = useRef<Map<string, ArrayBuffer>>(new Map());
 
@@ -218,16 +338,19 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   }, [isOpen, initialScope, currentTab.id, templates, selectedRowIds]);
 
   const isEditorDirty = useMemo(() => {
-    if (!isOpen || editorMode === 'none' || !editorInitialDraft) return false;
-    return (
-      draftType !== editorInitialDraft.templateType ||
-      draftName !== editorInitialDraft.name ||
-      draftTabId !== editorInitialDraft.tabId ||
-      draftCategory !== editorInitialDraft.category ||
-      draftNaming !== editorInitialDraft.naming ||
-      draftContent !== editorInitialDraft.content ||
-      Boolean(draftDocx?.hasNewUpload) ||
-      (draftDocx?.sourceFileName || '') !== editorInitialDraft.sourceFileName
+    if (!isOpen || editorMode === 'none') return false;
+    return isTemplateEditorDirty(
+      {
+        templateType: draftType,
+        name: draftName,
+        tabId: draftTabId,
+        category: draftCategory,
+        naming: draftNaming,
+        content: draftContent,
+        sourceFileName: draftDocx?.sourceFileName || ''
+      },
+      Boolean(draftDocx?.hasNewUpload),
+      editorInitialDraft
     );
   }, [
     isOpen,
@@ -242,6 +365,47 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     draftDocx
   ]);
 
+  /**
+   * D1: показать панель — прокрутить единственный скролл-слот тела к её верху
+   * (под прилипший мобильный тулбар) и перевести фокус в первый интерактивный
+   * элемент этой же панели. Прокрутка мгновенная (`behavior: 'auto'`-эквивалент):
+   * анимации нет, поэтому `prefers-reduced-motion` соблюдается по построению,
+   * а панель не «проезжает» 1–3 экрана списка и не даёт промежуточных замеров.
+   */
+  const revealPanel = useCallback(() => {
+    const panel = revealPanelRef.current;
+    if (!panel) return;
+    const slot = findScrollSlot(panel);
+    if (slot) {
+      const next = computePanelScrollTop({
+        scrollTop: slot.scrollTop,
+        slotTop: slot.getBoundingClientRect().top,
+        panelTop: panel.getBoundingClientRect().top,
+        stickyOffset: scrollOverlayOffset(slot),
+        maxScrollTop: slot.scrollHeight - slot.clientHeight
+      });
+      if (Math.abs(next - slot.scrollTop) > 1) {
+        slot.scrollTop = next;
+      }
+    }
+    const focusTarget =
+      panel.querySelector<HTMLElement>('[data-panel-autofocus]') ??
+      panel.querySelector<HTMLElement>(PANEL_FOCUSABLE_SELECTOR);
+    // preventScroll: позицию задаёт только что рассчитанная прокрутка слота —
+    // браузер не должен «докручивать» фокус по-своему (иначе скроллов два).
+    if (focusTarget) focusTarget.focus({ preventScroll: true });
+  }, []);
+
+  /* Панель появляется после setState (форма — `editorMode`, каталог —
+     `showTagCatalog`): эффект ловит момент, когда она уже в DOM, и один раз
+     показывает её. Никаких повторов при вводе/перерисовке — зависимости только
+     на «какая панель открыта». */
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editorMode === 'none' && !showTagCatalog) return;
+    revealPanel();
+  }, [isOpen, editorMode, showTagCatalog, revealPanel]);
+
   const requestGuardedAction = useCallback(
     (action: () => void, isClosingModal = false) => {
       if (isEditorDirty) {
@@ -251,6 +415,25 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       }
     },
     [isEditorDirty]
+  );
+
+  /**
+   * Переключение области шаблонов — единая точка для сегментированного
+   * переключателя в шапке (>=lg) и компактного `select` в тулбаре тела (<lg).
+   * Сбрасывает под-режимы (редактор/каталог/черновик DOCX) так же, как это
+   * делали кнопки шапки до правки 20261129-ot-templates-360.
+   */
+  const applyScope = useCallback(
+    (next: TemplatesModalScope) => {
+      requestGuardedAction(() => {
+        setScope(next);
+        setEditorMode('none');
+        setEditorInitialDraft(null);
+        setEditorErrors({});
+        setDraftDocx(null);
+      });
+    },
+    [requestGuardedAction]
   );
 
   // Esc exits template sub-editor (with dirty-guard) without closing the modal
@@ -1161,6 +1344,193 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   const draftTabObj = allTabs.find((t) => t.id === draftTabId) || boundTab;
   const availableTagsForDraftTab = tags.filter((t) => t.tabId === draftTabId);
 
+  /* 20261129-ot-templates-360: действия формирования переехали в штатный футер
+     AppModal (`shrink-0`, вне скролл-слота). Кнопки всегда в вьюпорте и проходят
+     hit-test на всех полосах, включая 360×400, а тело получает ровно один скролл.
+     В режимах редактора/каталога футер не рендерится — там свои кнопки. */
+  const showExportFooter = editorMode === 'none' && !showTagCatalog;
+  /* D5: `AppModal` подставляет `title`-подсказку только для СТРОКОВОГО
+     заголовка. Фрагмент (`<>…</>`) оставлял усечённый на ≥1024 `h2` без
+     доступа к полному тексту — собираем ту же строку заранее. */
+  const modalTitle = entityProfile?.shortName
+    ? `Шаблоны документов · ${entityProfile.shortName}`
+    : 'Шаблоны документов';
+  const exportFooter = showExportFooter ? (
+    <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      {/* D2: на тёмной теме `text-slate-500` давал 3.37:1 — поднимаем до
+          существующего токена `dark:text-slate-400` (≈6.9:1), размеры не меняем. */}
+      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+        {isCurrentDocx ? (
+          <>
+            <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span>
+              Для готовых <strong className="text-slate-700 dark:text-slate-300">.DOCX</strong>{' '}
+              шаблонов формируется Word (.docx); PDF требует локального Word/LibreOffice.
+            </span>
+          </>
+        ) : (
+          <span>
+            Форматы: <strong className="text-slate-700 dark:text-slate-300">Word (.docx)</strong> и{' '}
+            <strong className="text-slate-700 dark:text-slate-300">PDF (Кириллица)</strong>
+          </span>
+        )}
+      </div>
+
+      {currentTemplate && !currentTemplate.isArchived && (
+        <div className="flex flex-wrap items-center gap-2">
+          {isCurrentGroup ? (
+            <>
+              <AppButton
+                variant="primary"
+                size="md"
+                loading={isGenerating}
+                disabled={batchTargetRows.length === 0}
+                onClick={() => void handleGenerateGroupDocument('docx')}
+                data-testid="group-generate-docx-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Users className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Сводный .DOCX ({batchTargetRows.length})
+              </AppButton>
+              <AppButton
+                variant="danger"
+                size="md"
+                loading={isGenerating}
+                disabled={batchTargetRows.length === 0}
+                onClick={() => void handleGenerateGroupDocument('pdf')}
+                data-testid="group-generate-pdf-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Сводный .PDF ({batchTargetRows.length})
+              </AppButton>
+            </>
+          ) : isBatchMode ? (
+            <>
+              <AppButton
+                variant="secondary"
+                size="md"
+                loading={isGenerating}
+                disabled={
+                  boundTab.rows.length === 0 ||
+                  (isCurrentDocx && Boolean(activeDocxState.error))
+                }
+                onClick={() => void handleBatchGenerate('docx', { asZip: true })}
+                data-testid="batch-generate-zip-btn"
+                title="Сформировать по всем выбранным строкам и скачать единым ZIP-архивом"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileArchive className="w-3.5 h-3.5 text-indigo-600" />
+                  )
+                }
+              >
+                Пакет .ZIP (.DOCX)
+              </AppButton>
+              <AppButton
+                variant="primary"
+                size="md"
+                loading={isGenerating}
+                disabled={
+                  boundTab.rows.length === 0 ||
+                  (isCurrentDocx && Boolean(activeDocxState.error))
+                }
+                onClick={() => void handleBatchGenerate('docx')}
+                data-testid="batch-generate-docx-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Пакет .DOCX
+              </AppButton>
+              <AppButton
+                variant="danger"
+                size="md"
+                loading={isGenerating}
+                disabled={boundTab.rows.length === 0 || isCurrentDocx}
+                title={
+                  isCurrentDocx
+                    ? 'Пакетная генерация PDF для готовых .DOCX шаблонов недоступна в браузере (требуется Word/LibreOffice)'
+                    : undefined
+                }
+                onClick={() => void handleBatchGenerate('pdf')}
+                data-testid="batch-generate-pdf-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Пакет .PDF
+              </AppButton>
+            </>
+          ) : (
+            <>
+              <AppButton
+                variant="primary"
+                size="md"
+                loading={isGenerating}
+                disabled={
+                  !targetRow || (isCurrentDocx && Boolean(activeDocxState.error))
+                }
+                onClick={() => void handleGenerateSingle('docx')}
+                data-testid="single-generate-docx-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Сформировать .DOCX
+              </AppButton>
+              <AppButton
+                variant="danger"
+                size="md"
+                loading={isGenerating}
+                disabled={!targetRow || isCurrentDocx}
+                title={
+                  isCurrentDocx
+                    ? 'Экспорт в PDF для готовых .DOCX шаблонов недоступен в браузере (требуется Word/LibreOffice)'
+                    : undefined
+                }
+                onClick={() => void handleGenerateSingle('pdf')}
+                data-testid="single-generate-pdf-btn"
+                icon={
+                  isGenerating ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                Сформировать .PDF
+              </AppButton>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  ) : undefined;
+
   return (
     <>
       <AppModal
@@ -1168,60 +1538,51 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         onClose={() => requestGuardedAction(onClose, true)}
         closeOnEscape={editorMode === 'none' && !pendingDiscardAction}
         size="6xl"
-        heightClass="h-[90vh]"
+        /* 20261129-ot-templates-360: было `h-[90vh]` — фиксированная высота давала
+           полосу подложки ~10 % (40 px на 360×400) и не давала диалогу сжаться.
+           Модель `max-h` берётся из дефолта `AppModal` (`max-h-[92vh]`, на <480 —
+           full-screen sheet `max-[479px]:max-h-[100dvh]` + `inset-0`): собственный
+           `heightClass` не передаётся, чтобы не дублировать дефолт (CODE_REVIEW P3-1). */
+        /* Единственный скролл диалога — слот тела AppModal (шапка и футер `shrink-0`). */
+        bodyScroll
+        bodyClassName="bg-slate-50/40 dark:bg-slate-950/30"
+        footer={exportFooter}
         icon={<FileText className="w-5 h-5" />}
         iconTone="blue"
-        title={
-          <>
-            Шаблоны документов
-            {entityProfile?.shortName ? ` · ${entityProfile.shortName}` : ''}
-          </>
-        }
+        title={modalTitle}
         subtitle="Текстовые шаблоны (DOCX + PDF) и готовые Word-шаблоны (.docx) с сохранением оформления"
         headerRight={
-          <div className="flex flex-wrap items-center gap-2">
+          /* На <lg этот блок скрыт: широкий ряд действий (880 px в замере «до»)
+             сжимал заголовок шапки до 0 px. На узких полосах те же команды
+             перенесены в тулбар тела (см. `lg:hidden` ниже) — приоритет у названия. */
+          <div className="hidden lg:flex flex-wrap items-center gap-2">
             {/* View Scope Switcher */}
             <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-slate-800 p-1 rounded-lg text-xs">
               <button
                 type="button"
-                onClick={() =>
-                  requestGuardedAction(() => {
-                    setScope('tab');
-                    setEditorMode('none');
-                    setEditorInitialDraft(null);
-                    setEditorErrors({});
-                    setDraftDocx(null);
-                  })
-                }
+                onClick={() => applyScope('tab')}
                 className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scope === 'tab'
                     ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                Вкладка «{currentTab.name}»{' '}
+                Вкладка<span className="hidden xl:inline"> «{currentTab.name}»</span>{' '}
                 <span className="font-mono tabular-nums opacity-75">
                   ({tabActiveTemplates.length})
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  requestGuardedAction(() => {
-                    setScope('all');
-                    setEditorMode('none');
-                    setEditorInitialDraft(null);
-                    setEditorErrors({});
-                    setDraftDocx(null);
-                  })
-                }
+                onClick={() => applyScope('all')}
                 className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scope === 'all'
                     ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                Все по разделам{' '}
+                <span className="xl:hidden">Все шаблоны</span>
+                <span className="hidden xl:inline">Все по разделам</span>{' '}
                 <span className="font-mono tabular-nums opacity-75">
                   ({allActiveTemplates.length})
                 </span>
@@ -1229,15 +1590,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               {archivedTemplates.length > 0 && (
                 <button
                   type="button"
-                  onClick={() =>
-                    requestGuardedAction(() => {
-                      setScope('archive');
-                      setEditorMode('none');
-                      setEditorInitialDraft(null);
-                      setEditorErrors({});
-                      setDraftDocx(null);
-                    })
-                  }
+                  onClick={() => applyScope('archive')}
                   className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
                     scope === 'archive'
                       ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
@@ -1276,6 +1629,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               variant="primary"
               size="sm"
               onClick={() => openCreateForm('text')}
+              data-testid="new-template-btn"
               icon={<Plus className="w-3.5 h-3.5" />}
             >
               Новый шаблон
@@ -1283,10 +1637,73 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           </div>
         }
       >
-        {/* Main Body */}
-        <div className="flex-1 overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+        {/* Тулбар тела для <lg: те же команды, что в шапке на >=lg.
+            Sticky внутри единственного скролл-слота, поэтому команды остаются
+            под рукой при прокрутке длинного списка шаблонов. */}
+        {/* `data-scroll-overlay` (D1): прилипший тулбар перекрывает верх
+            скролл-слота — его высоту вычитает `scrollOverlayOffset`, чтобы верх
+            панели не прятался под ним. */}
+        <div
+          className={`lg:hidden sticky top-0 ${Z_INDEX.sticky} flex flex-wrap items-center gap-2 px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800`}
+          data-testid="templates-mobile-toolbar"
+          data-scroll-overlay
+        >
+          <AppSelect
+            compact
+            value={scope}
+            onChange={(e) => applyScope(e.target.value as TemplatesModalScope)}
+            aria-label="Область шаблонов"
+            data-testid="templates-scope-select"
+            className="min-w-0 flex-1"
+          >
+            <option value="tab">Вкладка «{currentTab.name}» ({tabActiveTemplates.length})</option>
+            <option value="all">Все шаблоны ({allActiveTemplates.length})</option>
+            {/* `scope === 'archive'` держим в списке даже при пустом архиве: иначе
+                контролируемый select показал бы чужой вариант после удаления
+                последнего архивного шаблона. */}
+            {(archivedTemplates.length > 0 || scope === 'archive') && (
+              <option value="archive">Архив ({archivedTemplates.length})</option>
+            )}
+          </AppSelect>
+          <AppButton
+            variant={showTagCatalog ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setShowTagCatalog((v) => !v)}
+            data-testid="toggle-tag-catalog-mobile"
+            aria-label="Каталог тегов"
+            title="Каталог тегов"
+            icon={<TagIcon className="w-3.5 h-3.5" />}
+          >
+            <span className="hidden sm:inline">Каталог тегов</span>
+          </AppButton>
+          <AppButton
+            variant="secondary"
+            size="sm"
+            onClick={() => openCreateForm('docx')}
+            data-testid="upload-docx-template-btn-mobile"
+            aria-label="Загрузить .DOCX"
+            title="Загрузить .DOCX"
+            icon={<Upload className="w-3.5 h-3.5" />}
+          >
+            <span className="hidden sm:inline">.DOCX</span>
+          </AppButton>
+          <AppButton
+            variant="primary"
+            size="sm"
+            onClick={() => openCreateForm('text')}
+            data-testid="new-template-btn-mobile"
+            aria-label="Новый шаблон"
+            title="Новый шаблон"
+            icon={<Plus className="w-3.5 h-3.5" />}
+          >
+            <span className="hidden sm:inline">Новый</span>
+          </AppButton>
+        </div>
+
+        {/* Main Body: panes в естественную высоту — скроллит только слот тела */}
+        <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
           {/* Left Pane: Sections OR Tab/Archive Template List */}
-          <div className="md:col-span-5 flex flex-col overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+          <div className="md:col-span-5 flex flex-col bg-slate-50/40 dark:bg-slate-950/30">
             {scope === 'all' && (
               <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1.5 shrink-0">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1323,7 +1740,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
             )}
 
             {/* Template List */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+            <div className="p-3 space-y-3 text-xs">
               {visibleTemplates.length === 0 ? (
                 <div className="p-6 text-center text-slate-400 space-y-3 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900">
                   <FolderOpen className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
@@ -1398,16 +1815,20 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="font-semibold text-slate-900 dark:text-slate-100 leading-snug truncate">
+                                  {/* D6: имя усечено — полный текст в `title`. */}
+                                  <span
+                                    className="font-semibold text-slate-900 dark:text-slate-100 leading-snug truncate"
+                                    title={tpl.name}
+                                  >
                                     {tpl.name}
                                   </span>
                                   {tpl.templateType === 'docx' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[10px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
                                       DOCX
                                     </span>
                                   )}
                                   {isGroupTemplate(tpl) && (
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
                                       ГРУППА
                                     </span>
                                   )}
@@ -1437,15 +1858,28 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                                   </button>
                                 </div>
                               </div>
-                              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                                <span className="flex items-center gap-1 truncate">
+                              {/* D3: `justify-between` без `gap` и без `min-w-0` у
+                                  левого span давал нулевой зазор и обрезку обеих
+                                  подписей («Список работникЛист_ознакомления_{0…»).
+                                  D2: на тёмной теме `text-slate-500` = 3.74:1 —
+                                  поднято до существующего `dark:text-slate-400`. */}
+                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="flex min-w-0 flex-1 items-center gap-1">
                                   <Table2 className="w-3 h-3 shrink-0" />
-                                  Таблица:{' '}
-                                  <strong className="text-slate-700 dark:text-slate-300">
-                                    {tTab?.name || 'Не привязана'}
-                                  </strong>
+                                  <span
+                                    className="min-w-0 truncate"
+                                    title={`Таблица: ${tTab?.name || 'Не привязана'}`}
+                                  >
+                                    Таблица:{' '}
+                                    <strong className="text-slate-700 dark:text-slate-300">
+                                      {tTab?.name || 'Не привязана'}
+                                    </strong>
+                                  </span>
                                 </span>
-                                <span className="font-mono truncate max-w-[140px] opacity-75">
+                                <span
+                                  className="font-mono truncate max-w-[140px] shrink-0"
+                                  title={tpl.namingPattern}
+                                >
                                   {tpl.namingPattern}
                                 </span>
                               </div>
@@ -1470,6 +1904,12 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                   {visibleTemplates.map((tpl) => {
                     const tTab = allTabs.find((t) => t.id === tpl.tabId);
                     const isSelected = currentTemplate?.id === tpl.id && editorMode === 'none';
+                    const metaText = tpl.isArchived
+                      ? `Архив из «${tpl.archivedFromTabName || 'удалённой таблицы'}»`
+                      : tpl.templateType === 'docx'
+                        ? `Файл: ${tpl.sourceFileName || tpl.fileName}`
+                        : `Раздел: ${getTemplateCategory(tpl)}`;
+                    const metaRight = tTab ? tTab.name : tpl.namingPattern;
                     return (
                       <div
                         key={tpl.id}
@@ -1492,11 +1932,15 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100 leading-snug truncate">
+                            {/* D6: имя усечено — полный текст в `title`. */}
+                            <span
+                              className="font-semibold text-slate-900 dark:text-slate-100 leading-snug truncate"
+                              title={tpl.name}
+                            >
                               {tpl.name}
                             </span>
                             {tpl.templateType === 'docx' && (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[10px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
                                 DOCX
                               </span>
                             )}
@@ -1542,16 +1986,17 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-                          <span className="truncate">
-                            {tpl.isArchived
-                              ? `Архив из «${tpl.archivedFromTabName || 'удалённой таблицы'}»`
-                              : tpl.templateType === 'docx'
-                                ? `Файл: ${tpl.sourceFileName || tpl.fileName}`
-                                : `Раздел: ${getTemplateCategory(tpl)}`}
+                        {/* D3: зазор и `min-w-0`, иначе подписи слипаются вплотную.
+                            D2: контраст на тёмной теме — `dark:text-slate-400`. */}
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="min-w-0 flex-1 truncate" title={metaText}>
+                            {metaText}
                           </span>
-                          <span className="font-mono truncate max-w-[160px] opacity-75">
-                            {tTab ? tTab.name : tpl.namingPattern}
+                          <span
+                            className="font-mono truncate max-w-[160px] shrink-0"
+                            title={metaRight}
+                          >
+                            {metaRight}
                           </span>
                         </div>
 
@@ -1589,9 +2034,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           </div>
 
           {/* Right Pane: Tag Catalog OR Create/Edit Form OR Preview/Export/Batch Report */}
-          <div className="md:col-span-7 flex flex-col bg-slate-50/50 dark:bg-slate-950/40 overflow-hidden min-h-0">
+          <div className="md:col-span-7 flex flex-col bg-slate-50/50 dark:bg-slate-950/40">
             {showTagCatalog ? (
-              <div className="flex-1 p-4 overflow-hidden min-h-0">
+              <div className="p-4" ref={setRevealPanel} data-testid="templates-tag-catalog-panel">
                 <TagCatalogDrawer
                   targetTab={editorMode !== 'none' ? draftTabObj : boundTab}
                   allTabs={allTabs}
@@ -1613,7 +2058,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               <form
                 noValidate
                 onSubmit={(e) => void handleSaveEditor(e)}
-                className="flex-1 overflow-y-auto p-5 space-y-4 text-xs"
+                className="p-5 space-y-4 text-xs"
+                data-testid="template-editor-panel"
+                ref={setRevealPanel}
               >
                 <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1691,6 +2138,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                     <AppInput
                       type="text"
                       compact
+                      /* D1: цель фокуса при показе панели — первое поле формы,
+                         а не «Отмена» из шапки панели (DOM-порядок). */
+                      data-panel-autofocus
                       error={Boolean(editorErrors.name)}
                       value={draftName}
                       onChange={(e) => {
@@ -1939,7 +2389,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 </div>
               </form>
             ) : (
-              <div className="flex-1 flex flex-col p-5 overflow-hidden space-y-3 text-xs min-h-0">
+              <div className="flex flex-col p-5 space-y-3 text-xs">
                 {/* Preview Controls */}
                 {currentTemplate && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0">
@@ -2000,16 +2450,19 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <Eye className="w-4 h-4 text-slate-400 shrink-0" />
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    <span
+                      className="font-semibold text-slate-800 dark:text-slate-200 truncate"
+                      title={currentTemplate ? currentTemplate.name : 'Предпросмотр шаблона'}
+                    >
                       {currentTemplate ? currentTemplate.name : 'Предпросмотр шаблона'}
                     </span>
                     {isCurrentDocx && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[10px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
                         DOCX-шаблон
                       </span>
                     )}
                     {isCurrentGroup && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
                         Сводный ({batchTargetRows.length} стр.)
                       </span>
                     )}
@@ -2109,182 +2562,10 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                 )}
 
                 {/* Preview Body */}
-                <div className="flex-1 overflow-y-auto bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 font-serif text-slate-800 dark:text-slate-200 text-xs leading-relaxed whitespace-pre-wrap select-text min-h-0">
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 font-serif text-slate-800 dark:text-slate-200 text-xs leading-relaxed whitespace-pre-wrap break-words select-text">
                   {previewText}
                 </div>
 
-                {/* Export Actions */}
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                  <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                    {isCurrentDocx ? (
-                      <>
-                        <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                        <span>
-                          Для готовых <strong className="text-slate-700 dark:text-slate-300">.DOCX</strong>{' '}
-                          шаблонов формируется Word (.docx); PDF требует локального Word/LibreOffice.
-                        </span>
-                      </>
-                    ) : (
-                      <span>
-                        Форматы: <strong className="text-slate-700 dark:text-slate-300">Word (.docx)</strong> и{' '}
-                        <strong className="text-slate-700 dark:text-slate-300">PDF (Кириллица)</strong>
-                      </span>
-                    )}
-                  </div>
-
-                  {currentTemplate && !currentTemplate.isArchived && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isCurrentGroup ? (
-                        <>
-                          <AppButton
-                            variant="primary"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={batchTargetRows.length === 0}
-                            onClick={() => void handleGenerateGroupDocument('docx')}
-                            data-testid="group-generate-docx-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Users className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Сводный .DOCX ({batchTargetRows.length})
-                          </AppButton>
-                          <AppButton
-                            variant="danger"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={batchTargetRows.length === 0}
-                            onClick={() => void handleGenerateGroupDocument('pdf')}
-                            data-testid="group-generate-pdf-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <FileDown className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Сводный .PDF ({batchTargetRows.length})
-                          </AppButton>
-                        </>
-                      ) : isBatchMode ? (
-                        <>
-                          <AppButton
-                            variant="secondary"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={
-                              boundTab.rows.length === 0 ||
-                              (isCurrentDocx && Boolean(activeDocxState.error))
-                            }
-                            onClick={() => void handleBatchGenerate('docx', { asZip: true })}
-                            data-testid="batch-generate-zip-btn"
-                            title="Сформировать по всем выбранным строкам и скачать единым ZIP-архивом"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <FileArchive className="w-3.5 h-3.5 text-indigo-600" />
-                              )
-                            }
-                          >
-                            Пакет .ZIP (.DOCX)
-                          </AppButton>
-                          <AppButton
-                            variant="primary"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={
-                              boundTab.rows.length === 0 ||
-                              (isCurrentDocx && Boolean(activeDocxState.error))
-                            }
-                            onClick={() => void handleBatchGenerate('docx')}
-                            data-testid="batch-generate-docx-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <FileDown className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Пакет .DOCX
-                          </AppButton>
-                          <AppButton
-                            variant="danger"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={boundTab.rows.length === 0 || isCurrentDocx}
-                            title={
-                              isCurrentDocx
-                                ? 'Пакетная генерация PDF для готовых .DOCX шаблонов недоступна в браузере (требуется Word/LibreOffice)'
-                                : undefined
-                            }
-                            onClick={() => void handleBatchGenerate('pdf')}
-                            data-testid="batch-generate-pdf-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <FileDown className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Пакет .PDF
-                          </AppButton>
-                        </>
-                      ) : (
-                        <>
-                          <AppButton
-                            variant="primary"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={
-                              !targetRow || (isCurrentDocx && Boolean(activeDocxState.error))
-                            }
-                            onClick={() => void handleGenerateSingle('docx')}
-                            data-testid="single-generate-docx-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Сформировать .DOCX
-                          </AppButton>
-                          <AppButton
-                            variant="danger"
-                            size="md"
-                            loading={isGenerating}
-                            disabled={!targetRow || isCurrentDocx}
-                            title={
-                              isCurrentDocx
-                                ? 'Экспорт в PDF для готовых .DOCX шаблонов недоступен в браузере (требуется Word/LibreOffice)'
-                                : undefined
-                            }
-                            onClick={() => void handleGenerateSingle('pdf')}
-                            data-testid="single-generate-pdf-btn"
-                            icon={
-                              isGenerating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5" />
-                              )
-                            }
-                          >
-                            Сформировать .PDF
-                          </AppButton>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
             )}
           </div>
