@@ -2744,7 +2744,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                                 rowIndex
                                               );
                                             }}
-                                            className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
+                                            className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0 relative after:absolute after:-inset-1.5 after:content-[''] text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
                                             title="Редактировать фактическую и плановую даты"
                                             aria-label="Редактировать срок"
                                           >

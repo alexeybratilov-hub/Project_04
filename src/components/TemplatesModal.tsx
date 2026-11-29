@@ -169,6 +169,21 @@ export const isTemplateEditorDirty = (
 /** Зазор между верхом панели и низом прилипшего оверлея (мобильный тулбар). */
 const PANEL_TOP_GAP = 8;
 
+/**
+ * Мета-текст: 11 px + вторичный цвет. Один и тот же набор классов у меты
+ * строки шаблона (обе ветки списка) и у подписи футера, поэтому вынесен
+ * в константу: без дублирования и без роста числа `text-[Npx]` в `src/**`
+ * (SC-2 спеки 20261129-ot-typography).
+ */
+const META_TEXT_CLASSES = 'text-[11px] text-slate-500 dark:text-slate-400';
+
+/**
+ * Бейдж «DOCX» — одинаковый в обеих ветках списка (разделы и «вкладка/раздел»)
+ * и в заголовке превью: одна строка классов на три разметки (SC-2).
+ */
+const DOCX_BADGE_CLASSES =
+  'px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0';
+
 const PANEL_FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not(:disabled)',
@@ -1359,7 +1374,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
       {/* D2: на тёмной теме `text-slate-500` давал 3.37:1 — поднимаем до
           существующего токена `dark:text-slate-400` (≈6.9:1), размеры не меняем. */}
-      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+      <div className={`${META_TEXT_CLASSES} flex items-center gap-1.5`}>
         {isCurrentDocx ? (
           <>
             <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -1823,7 +1838,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                                     {tpl.name}
                                   </span>
                                   {tpl.templateType === 'docx' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                                    <span className={DOCX_BADGE_CLASSES}>
                                       DOCX
                                     </span>
                                   )}
@@ -1863,7 +1878,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                                   подписей («Список работникЛист_ознакомления_{0…»).
                                   D2: на тёмной теме `text-slate-500` = 3.74:1 —
                                   поднято до существующего `dark:text-slate-400`. */}
-                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <div
+                                className={`mt-1 flex items-center justify-between gap-2 ${META_TEXT_CLASSES}`}
+                              >
                                 <span className="flex min-w-0 flex-1 items-center gap-1">
                                   <Table2 className="w-3 h-3 shrink-0" />
                                   <span
@@ -1940,7 +1957,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                               {tpl.name}
                             </span>
                             {tpl.templateType === 'docx' && (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                              <span className={DOCX_BADGE_CLASSES}>
                                 DOCX
                               </span>
                             )}
@@ -1988,7 +2005,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
                         {/* D3: зазор и `min-w-0`, иначе подписи слипаются вплотную.
                             D2: контраст на тёмной теме — `dark:text-slate-400`. */}
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <div
+                          className={`mt-1.5 flex items-center justify-between gap-2 ${META_TEXT_CLASSES}`}
+                        >
                           <span className="min-w-0 flex-1 truncate" title={metaText}>
                             {metaText}
                           </span>
@@ -2457,7 +2476,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                       {currentTemplate ? currentTemplate.name : 'Предпросмотр шаблона'}
                     </span>
                     {isCurrentDocx && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                      <span className={DOCX_BADGE_CLASSES}>
                         DOCX-шаблон
                       </span>
                     )}
