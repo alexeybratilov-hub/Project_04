@@ -90,6 +90,13 @@ export const TagCatalogDrawer: React.FC<TagCatalogDrawerProps> = ({
     }
   };
 
+  /* D3 итерации 3: заголовок и подзаголовок каталога усечены `truncate` на
+     360–768 px, поэтому полный текст доступен в `title`. Строки хранятся один
+     раз, чтобы подсказка не расходилась с тем, что видно на экране. */
+  const catalogTitle = 'Каталог доступных тегов для Word (.docx) и текстовых шаблонов';
+  const catalogSubtitlePrefix = 'Скопируйте тег в 1 клик и вставьте в документ Word в виде';
+  const catalogSubtitle = `${catalogSubtitlePrefix} {Имя_тега}`;
+
   return (
     <div
       data-testid="tag-catalog-panel"
@@ -100,11 +107,17 @@ export const TagCatalogDrawer: React.FC<TagCatalogDrawerProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-              Каталог доступных тегов для Word (.docx) и текстовых шаблонов
+            <div
+              className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate"
+              title={catalogTitle}
+            >
+              {catalogTitle}
             </div>
-            <div className="text-[11px] text-slate-500 truncate">
-              Скопируйте тег в 1 клик и вставьте в документ Word в виде <code className="font-mono">&#123;Имя_тега&#125;</code>
+            {/* Тёмная тема: `text-slate-500` на `dark:bg-slate-800/80` не читается —
+                тот же токен-паттерн, что у меты в `TemplatesModal` (D2 итерации 1). */}
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={catalogSubtitle}>
+              {catalogSubtitlePrefix}{' '}
+              <code className="font-mono">&#123;Имя_тега&#125;</code>
             </div>
           </div>
         </div>
@@ -162,14 +175,25 @@ export const TagCatalogDrawer: React.FC<TagCatalogDrawerProps> = ({
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <code className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 font-mono text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 break-all">
+                          {/* D4 итерации 3: `break-all` рвал чип внутри слова
+                              («{Должность (професси / я)}») на 360 px. `break-words`
+                              переносит по пробелам, а скобочную группу `(…)` по
+                              правилам UAX #14 не разрывает.
+                              `shrink-0` не даёт подписи рядом сжать чип до состояния,
+                              когда слово уже не помещается (тогда подпись уходит на
+                              следующую строку), `max-w-full` держит чип в границах
+                              строки, а `title` даёт полный тег в один клик. */}
+                          <code
+                            className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 font-mono text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 break-words max-w-full shrink-0"
+                            title={item.tag}
+                          >
                             {item.tag}
                           </code>
                           <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
                             {item.label}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {item.description} · <span className="text-slate-400">{item.sourceInfo}</span>
                         </div>
                         <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
@@ -182,33 +206,38 @@ export const TagCatalogDrawer: React.FC<TagCatalogDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => onInsertTag(item.tag)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[11px] font-medium cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1 min-h-6 rounded border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[11px] font-medium cursor-pointer"
                             title="Вставить в текст шаблона"
+                            aria-label="Вставить тег в текст шаблона"
                           >
                             <Plus className="w-3 h-3" />
-                            <span>Вставить</span>
+                            {/* <sm подпись скрыта: иначе кнопки забирают ширину у
+                                текстовой колонки, и чип тега рвётся внутри слова
+                                (D4). Иконка остаётся с `aria-label`/`title`. */}
+                            <span className="hidden sm:inline">Вставить</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => void handleCopy(item.tag)}
                           data-testid={`copy-tag-${item.tag}`}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-1 min-h-6 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
                             isCopied
                               ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
                               : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
                           }`}
                           title="Скопировать тег в буфер обмена"
+                          aria-label={isCopied ? 'Тег скопирован' : `Скопировать тег ${item.tag}`}
                         >
                           {isCopied ? (
                             <>
                               <Check className="w-3 h-3" />
-                              <span>Скопировано</span>
+                              <span className="hidden sm:inline">Скопировано</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3 h-3" />
-                              <span>Копировать</span>
+                              <span className="hidden sm:inline">Копировать</span>
                             </>
                           )}
                         </button>

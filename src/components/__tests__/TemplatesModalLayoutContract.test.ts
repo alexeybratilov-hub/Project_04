@@ -321,4 +321,16 @@ describe('20261129-ot-templates-360, цикл 1: контраст и досту�
     expect(toolbar).toBeTruthy();
     expect(toolbar!.attrs).toContain('data-scroll-overlay');
   });
+
+  it('цикл 2 / D1: подпись «Разделы шаблонов» не на `text-slate-400` (2.63:1 на белом)', () => {
+    const heading = elementsAll.find(
+      (el) => el.classes.includes('tracking-wider') && el.inner.includes('Разделы шаблонов')
+    );
+    expect(heading).toBeTruthy();
+    expect(heading!.classes).toEqual(
+      expect.arrayContaining(['text-slate-500', 'dark:text-slate-400'])
+    );
+    // именно провальный токен, а не `dark:text-slate-400` (там он корректен)
+    expect(heading!.classes).not.toContain('text-slate-400');
+  });
 });

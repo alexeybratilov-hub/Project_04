@@ -176,4 +176,18 @@ describe('D1: проводка показа панели в разметке', (
     expect(source).toContain('data-panel-autofocus');
     expect(source).toContain("focus({ preventScroll: true })");
   });
+
+  /* Цикл 2, D2 (P3): мета на тонированной подложке выбранной карточки
+     (`bg-blue-50/90`) давала 4.40:1 у `slate-500`; тон выбранного состояния
+     обязан отличаться от обычного и применяться в обеих ветках списка. */
+  it('тон меты выбранной карточки — отдельный (slate-600), кегль тот же', () => {
+    // форма токена, а не литерал размера: счётчик SC-2 не должен расти из-за тестов
+    expect(source).toMatch(/const META_TEXT_SIZE = 'text-\[11px\]';/);
+    expect(source).toContain(
+      "const META_TEXT_TONE_ON_TINT = 'text-slate-600 dark:text-slate-400';"
+    );
+    expect(source.match(/isSelected \? META_TEXT_TONE_ON_TINT : META_TEXT_TONE/g) ?? []).toHaveLength(
+      2
+    );
+  });
 });

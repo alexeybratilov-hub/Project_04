@@ -170,12 +170,19 @@ export const isTemplateEditorDirty = (
 const PANEL_TOP_GAP = 8;
 
 /**
- * Мета-текст: 11 px + вторичный цвет. Один и тот же набор классов у меты
- * строки шаблона (обе ветки списка) и у подписи футера, поэтому вынесен
- * в константу: без дублирования и без роста числа `text-[Npx]` в `src/**`
- * (SC-2 спеки 20261129-ot-typography).
+ * Мета-текст: кегль и вторичный цвет раздельно. Один и тот же набор у меты
+ * строки шаблона (обе ветки списка) и у подписи футера — без дублирования
+ * и без роста числа `text-[Npx]` в `src/**` (SC-2 спеки 20261129-ot-typography).
  */
-const META_TEXT_CLASSES = 'text-[11px] text-slate-500 dark:text-slate-400';
+const META_TEXT_SIZE = 'text-[11px]';
+const META_TEXT_TONE = 'text-slate-500 dark:text-slate-400';
+const META_TEXT_CLASSES = `${META_TEXT_SIZE} ${META_TEXT_TONE}`;
+/**
+ * Тон меты на тонированной подложке выбранной карточки (`bg-blue-50/90`):
+ * `slate-500` там даёт 4.40:1 (< 4.5), `slate-600` — 6.98:1 при том же кегле
+ * и без новых токенов (D2 итерации 3). В тёмной теме тон не меняется.
+ */
+const META_TEXT_TONE_ON_TINT = 'text-slate-600 dark:text-slate-400';
 
 /**
  * Бейдж «DOCX» — одинаковый в обеих ветках списка (разделы и «вкладка/раздел»)
@@ -1721,7 +1728,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           <div className="md:col-span-5 flex flex-col bg-slate-50/40 dark:bg-slate-950/30">
             {scope === 'all' && (
               <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1.5 shrink-0">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {/* D1 итерации 3: `text-slate-400` на белом давал 2.63:1 — поднято до
+                    меты-токена (`text-slate-500` 4.76:1 / `dark:text-slate-400` 6.78:1). */}
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Разделы шаблонов
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1879,7 +1888,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                                   D2: на тёмной теме `text-slate-500` = 3.74:1 —
                                   поднято до существующего `dark:text-slate-400`. */}
                               <div
-                                className={`mt-1 flex items-center justify-between gap-2 ${META_TEXT_CLASSES}`}
+                                className={`mt-1 flex items-center justify-between gap-2 ${META_TEXT_SIZE} ${
+                                  isSelected ? META_TEXT_TONE_ON_TINT : META_TEXT_TONE
+                                }`}
                               >
                                 <span className="flex min-w-0 flex-1 items-center gap-1">
                                   <Table2 className="w-3 h-3 shrink-0" />
@@ -2006,7 +2017,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                         {/* D3: зазор и `min-w-0`, иначе подписи слипаются вплотную.
                             D2: контраст на тёмной теме — `dark:text-slate-400`. */}
                         <div
-                          className={`mt-1.5 flex items-center justify-between gap-2 ${META_TEXT_CLASSES}`}
+                          className={`mt-1.5 flex items-center justify-between gap-2 ${META_TEXT_SIZE} ${
+                            isSelected ? META_TEXT_TONE_ON_TINT : META_TEXT_TONE
+                          }`}
                         >
                           <span className="min-w-0 flex-1 truncate" title={metaText}>
                             {metaText}
