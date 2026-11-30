@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Usb, AlertTriangle, RefreshCw, Download, Users, Menu as MenuIcon, X } from 'lucide-react';
+import { RefreshCw, Users, Menu as MenuIcon, X } from 'lucide-react';
 import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { TabBar } from './components/TabBar';
@@ -17,7 +17,7 @@ import { EmployeeCardModal } from './components/EmployeeCardModal';
 import { ModulesModal } from './components/ModulesModal';
 import { SYSTEM_DASHBOARD_TAB_ID } from './services/systemTabs';
 import { moduleService } from './services/moduleService';
-import { MODULE_DEFINITIONS, EMPLOYEE_EVENT_LABELS } from './data/modules';
+import { MODULE_DEFINITIONS } from './data/modules';
 import { obligationService } from './services/obligationService';
 import { StatusBar } from './components/StatusBar';
 import { MasterJumpDialog } from './components/MasterJumpDialog';
@@ -37,15 +37,12 @@ import { NewTabModal } from './components/NewTabModal';
 import { MasterDependenciesModal } from './components/MasterDependenciesModal';
 import { LegalEntityModal, LegalEntityModalMode } from './components/LegalEntityModal';
 import { GeneratedDocsModal } from './components/GeneratedDocsModal';
-import { RecordGeneratedDocPayload } from './components/LLMStudioModal';
-import {
-  AppButton,
-  AppModal,
-  ConfirmDialog,
-  hasFilesInDataTransfer,
-  StatusBanner,
-  useToast
-} from './components/ui';
+import { RecoveryBanner } from './components/app/RecoveryBanner';
+import { AppConfirmDialogs, PendingMasterRowDelete } from './components/app/AppConfirmDialogs';
+import { usePersistenceEngine } from './hooks/usePersistenceEngine';
+import { useGeneratedDocsActions } from './hooks/useGeneratedDocsActions';
+import { useObligationActions } from './hooks/useObligationActions';
+import { hasFilesInDataTransfer, useToast } from './components/ui';
 import { getOpenModalCount } from './components/ui/modalStack';
 import { Z_INDEX } from './components/ui/zIndex';
 import { isDrawerBand, isRailBand, useLayoutBand } from './utils/layoutBand';
@@ -56,13 +53,18 @@ import {
   resetMasterJumpAttempts
 } from './utils/masterJumpAttempts';
 
-import { AuditLogFieldChange, Column, DatabaseState, EmployeeEvent, EmployeeEventType, LegalEntity, LegalEntityProfile, Row, Tab } from './types/database';
+import {
+  AuditLogFieldChange,
+  Column,
+  DatabaseState,
+  LegalEntity,
+  LegalEntityProfile,
+  Row,
+  Tab
+} from './types/database';
 import {
   CloneEntityMode,
   DatabaseTransitionOptions,
-  evaluateRecoveryState,
-  NativeBootstrapResult,
-  SaveStatusState,
   appendAuditLogEntries,
   applyDatabaseTransition,
   cloneLegalEntity,
@@ -70,19 +72,9 @@ import {
   createIsolatedEmptyEntity,
   executeColumnsUpdateTransaction,
   formatAuditCellValue,
-  sanitizeDatabaseForExport,
   storageService
 } from './services/storageService';
-import {
-  getCurrentRevision,
-  localApiClient,
-  NativeErrorKind,
-  SaveDatabaseResult,
-  StorageMode
-} from './services/localApiClient';
 import { createUniqueId, integrityService } from './services/integrityService';
-import { portablePackageService } from './services/portablePackageService';
-import { packageFilesAsZip } from './services/zipExportService';
 import {
   applyDeadlineCompletedTodayInState,
   applyDeadlineNotificationsEnabledInState,
@@ -103,29 +95,14 @@ import {
   SYSTEM_DEADLINE_TAB_ID
 } from './services/deadlineService';
 import { excelService } from './services/excelService';
-import { documentGenerator } from './services/documentGenerator';
-import {
-  archiveExistingDocManually,
-  formatBytesReadable,
-  isGeneratedDocFromTab,
-  registerGeneratedDocument,
-  restoreArchivedDocument
-} from './services/generatedDocsService';
+import { archiveExistingDocManually, isGeneratedDocFromTab } from './services/generatedDocsService';
 import { reorderArray, reorderTabColumns } from './utils/reorderUtils';
-import {
-  workspaceFolderService,
-  type WorkspaceStatus
-} from './services/workspaceFolderService';
 import { documentStorageService } from './services/documentStorageService';
 
 export default function App() {
   const { showToast } = useToast();
 
-  const [storageMode, setStorageMode] = useState<StorageMode>(() => storageService.getMode());
-  const [workspaceFolderName, setWorkspaceFolderName] = useState<string | null>(null);
-  const [workspaceStatus, setWorkspaceStatus] = useState<WorkspaceStatus>('disconnected');
   const [isWorkspaceModalOpen, setIsWorkspaceModalOpen] = useState<boolean>(false);
-  const [isBootstrapping, setIsBootstrapping] = useState<boolean>(() => localApiClient.isNative());
   const [dbState, setDbState] = useState<DatabaseState>(() => storageService.loadDatabase());
   const [activeTabId, setActiveTabId] = useState<string>(
     () => SYSTEM_DASHBOARD_TAB_ID
@@ -138,31 +115,10 @@ export default function App() {
   const [focusDeadlineSearchSignal, setFocusDeadlineSearchSignal] = useState(0);
   const [deleteSelectedSignal, setDeleteSelectedSignal] = useState(0);
 
-  // Disk persistence tracking & recovery banner state
-  const [saveStatus, setSaveStatus] = useState<SaveStatusState>('saved');
-  const saveStatusRef = useRef<SaveStatusState>('saved');
-  saveStatusRef.current = saveStatus;
-  const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
-  const [saveErrorKind, setSaveErrorKind] = useState<NativeErrorKind | null>(null);
-  const saveErrorKindRef = useRef<NativeErrorKind | null>(null);
-  saveErrorKindRef.current = saveErrorKind;
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
-  const hasUnsavedChangesRef = useRef<boolean>(false);
-  const [conflictServerRevision, setConflictServerRevision] = useState<number | null>(null);
-  const [pendingForceOverwriteConfirm, setPendingForceOverwriteConfirm] = useState<boolean>(false);
-  const [initialLoadFailed, setInitialLoadFailed] = useState<boolean>(false);
-  const initialLoadFailedRef = useRef<boolean>(false);
-  const [usbDisconnected, setUsbDisconnected] = useState<boolean>(false);
-  const [migrationCandidate, setMigrationCandidate] =
-    useState<NativeBootstrapResult['migrationCandidate'] | null>(null);
-
   const latestDbRef = useRef<DatabaseState>(dbState);
   latestDbRef.current = dbState;
-  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const deadlineSettingsQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const docRecordQueueRef = useRef<Promise<void>>(Promise.resolve());
   const highlightTimerRef = useRef<number | null>(null);
-  const heartbeatBusyRef = useRef<boolean>(false);
   const lastErrorToastRef = useRef<{ message: string; at: number } | null>(null);
   const shownToastKeysRef = useRef<Set<string>>(new Set());
   const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
@@ -256,18 +212,14 @@ export default function App() {
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isModulesOpen, setIsModulesOpen] = useState(false);
   const [employeeCardRowId, setEmployeeCardRowId] = useState<string | null>(null);
-  const [obligationsWorking, setObligationsWorking] = useState(false);
   const [employeesViewMode, setEmployeesViewMode] = useState<'cards' | 'grid'>('cards');
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [isNewTabModalOpen, setIsNewTabModalOpen] = useState(false);
   const [masterDepsTabId, setMasterDepsTabId] = useState<string | null>(null);
   const [pendingDeleteTabId, setPendingDeleteTabId] = useState<string | null>(null);
-  const [pendingMasterRowDelete, setPendingMasterRowDelete] = useState<{
-    tabId: string;
-    rowIds: string[];
-    summary: string;
-  } | null>(null);
+  const [pendingMasterRowDelete, setPendingMasterRowDelete] =
+    useState<PendingMasterRowDelete | null>(null);
 
   // Legal Entity Modal state (create / edit card / clone)
   const [entityModalState, setEntityModalState] = useState<{
@@ -313,332 +265,48 @@ export default function App() {
     [showToast]
   );
 
-  // Sequential persistence engine (prevents concurrent PUT races and revision 409 on rapid edits)
-  const persistState = useCallback(
-    (
-      targetState: DatabaseState,
-      notifySuccess = false,
-      options?: { expectedRevision?: number; isAutoRecovery?: boolean; deferUnsavedFlag?: boolean }
-    ): Promise<SaveDatabaseResult> => {
-      if (!options?.deferUnsavedFlag) {
-        hasUnsavedChangesRef.current = true;
-        setHasUnsavedChanges(true);
-      }
-      setSaveStatus('saving');
-      const runPersist = async (): Promise<SaveDatabaseResult> => {
-        if (initialLoadFailedRef.current && options?.expectedRevision === undefined) {
-          const guardMsg =
-            'Начальная загрузка базы с диска не завершилась успешно. Перезагрузите базу с диска или скачайте JSON-копию перед записью.';
-          setSaveStatus('error');
-          setSaveErrorKind(saveErrorKindRef.current || 'connection');
-          setSaveErrorMessage(guardMsg);
-          showThrottledErrorToast(guardMsg);
-          return {
-            ok: false,
-            errorKind: 'connection',
-            errorCode: 'INITIAL_LOAD_FAILED',
-            message: guardMsg
-          };
-        }
-
-        const res = await storageService.saveDatabaseAsync(
-          targetState,
-          options?.expectedRevision !== undefined
-            ? { expectedRevision: options.expectedRevision }
-            : undefined
-        );
-        if (res.ok) {
-          setSaveStatus('saved');
-          setSaveErrorMessage(null);
-          setSaveErrorKind(null);
-          setUsbDisconnected(false);
-          setConflictServerRevision(null);
-          initialLoadFailedRef.current = false;
-          setInitialLoadFailed(false);
-          if (latestDbRef.current === targetState || options?.deferUnsavedFlag) {
-            hasUnsavedChangesRef.current = false;
-            setHasUnsavedChanges(false);
-          }
-          if (options?.isAutoRecovery) {
-            showToast('Связь с сервером восстановлена, несохранённые изменения записаны на диск.', 'success');
-          } else if (notifySuccess) {
-            showToast('База данных успешно сохранена.', 'success');
-          }
-        } else {
-          const isUsb = Boolean(res.usbDisconnected || res.errorKind === 'usb');
-          const isConflict = Boolean(res.isConflict || res.errorKind === 'conflict');
-          const nextStatus: SaveStatusState = isUsb
-            ? 'usb_disconnected'
-            : isConflict
-              ? 'conflict'
-              : 'error';
-          setSaveStatus(nextStatus);
-          setSaveErrorKind(
-            res.errorKind ||
-              (isUsb ? 'usb' : isConflict ? 'conflict' : 'disk_write')
-          );
-          setUsbDisconnected(isUsb);
-          setConflictServerRevision(
-            isConflict ? (res.serverRevision ?? res.revision ?? null) : null
-          );
-          const msg = res.message || 'Ошибка сохранения базы данных';
-          setSaveErrorMessage(msg);
-          showThrottledErrorToast(msg);
-        }
-        return res;
-      };
-
-      const nextTask = saveQueueRef.current
-        .then(runPersist, runPersist)
-        .catch((err: any): SaveDatabaseResult => {
-          const errMsg = err?.message || 'Непредвиденная ошибка сохранения';
-          setSaveStatus('error');
-          setSaveErrorKind('connection');
-          setSaveErrorMessage(errMsg);
-          return {
-            ok: false,
-            errorKind: 'connection',
-            message: errMsg
-          };
-        });
-      saveQueueRef.current = nextTask.then(() => undefined);
-      return nextTask;
-    },
-    [showThrottledErrorToast, showToast]
-  );
-
-  // Explicit reload from disk (used after load error or when resolving revision conflict in favor of disk)
-  const handleReloadFromDisk = useCallback(async () => {
-    setSaveStatus('saving');
-    const res = await storageService.bootstrapDatabase();
-    setStorageMode(res.mode);
-    if (res.loadError || res.sessionLost) {
-      initialLoadFailedRef.current = true;
-      setInitialLoadFailed(true);
-      const isUsb = Boolean(res.health?.usbDisconnected || res.loadErrorKind === 'usb');
-      setSaveStatus(isUsb ? 'usb_disconnected' : 'error');
-      setUsbDisconnected(isUsb);
-      setSaveErrorKind(res.loadErrorKind || (isUsb ? 'usb' : 'connection'));
-      setSaveErrorMessage(res.loadError || 'Не удалось загрузить базу данных с диска');
-      showToast(res.loadError || 'Не удалось загрузить базу данных с диска', 'error');
-      return;
-    }
-
-    shownToastKeysRef.current.clear();
-    setDbState(res.state);
-    latestDbRef.current = res.state;
-    setActiveTabId((prev) =>
-      prev === SYSTEM_DEADLINE_TAB_ID || prev === SYSTEM_DASHBOARD_TAB_ID || res.state.tabs.some((t) => t.id === prev)
-        ? prev
-        : res.state.tabs[0]?.id || 'tab_positions'
-    );
-    setSelectedRowIds(new Set());
-    clearRowHighlight();
-    hasUnsavedChangesRef.current = false;
-    setHasUnsavedChanges(false);
-    initialLoadFailedRef.current = false;
-    setInitialLoadFailed(false);
-    setConflictServerRevision(null);
-    setSaveErrorKind(null);
-    setSaveErrorMessage(null);
-    setUsbDisconnected(false);
-    setSaveStatus('saved');
-    showToast('Актуальная база данных загружена с диска.', 'success');
-  }, [clearRowHighlight, showToast]);
-
-  // Smart retry: verifies disk health/revision before saving latest in-memory state
-  const handleRetrySave = useCallback(async () => {
-    if (storageMode !== 'native-fs') {
-      await persistState(latestDbRef.current, true);
-      return;
-    }
-
-    if (localApiClient.isNativeSessionLost()) {
-      setSaveStatus('error');
-      setSaveErrorKind('session_lost');
-      setSaveErrorMessage(
-        'Сессия с сервером OT-Baza.exe потеряна после перезагрузки. Скачайте копию JSON и перезапустите OT-Baza.exe.'
-      );
-      showToast('Сессия с сервером потеряна. Перезапустите OT-Baza.exe.', 'error');
-      return;
-    }
-
-    if (initialLoadFailedRef.current) {
-      await handleReloadFromDisk();
-      return;
-    }
-
-    const health = await localApiClient.checkHealth({ syncRevision: false });
-    if (!health.ok) {
-      const isUsb = Boolean(health.usbDisconnected || health.errorKind === 'usb');
-      setSaveStatus(isUsb ? 'usb_disconnected' : 'error');
-      setUsbDisconnected(isUsb);
-      setSaveErrorKind(health.errorKind || 'connection');
-      setSaveErrorMessage(health.message || 'Нет связи с локальным сервером OT-Baza.exe');
-      showToast(health.message || 'Сервер OT-Baza.exe всё ещё недоступен.', 'error');
-      return;
-    }
-
-    const localRev = getCurrentRevision();
-    if (localRev > 0 && health.revision > 0 && health.revision !== localRev) {
-      setSaveStatus('conflict');
-      setSaveErrorKind('conflict');
-      setConflictServerRevision(health.revision);
-      const conflictMsg = `Обнаружен конфликт версий: на диске ревизия №${health.revision}, а в окне №${localRev}. Загрузите базу с диска или подтвердите перезапись.`;
-      setSaveErrorMessage(conflictMsg);
-      showToast(conflictMsg, 'warning');
-      return;
-    }
-
-    await persistState(latestDbRef.current, true);
-  }, [handleReloadFromDisk, persistState, showToast, storageMode]);
-
-  // Bootstrap disk DB + legacy migration check on mount
-  useEffect(() => {
-    let cancelled = false;
-    const init = async () => {
-      const res = await storageService.bootstrapDatabase();
-      if (cancelled) return;
-
-      setStorageMode(res.mode);
-      setWorkspaceFolderName(res.workspaceFolderName ?? null);
-      if (res.mode === 'file-handle') {
-        setWorkspaceStatus('connected');
-      } else if (res.workspaceNeedsPermission) {
-        setWorkspaceStatus('needs-permission');
-      } else {
-        setWorkspaceStatus(workspaceFolderService.isSupported() ? 'disconnected' : 'unsupported');
-      }
-      if (!res.loadError && !res.sessionLost) {
-        setDbState(res.state);
-        latestDbRef.current = res.state;
-        setActiveTabId((prev) =>
-          prev === SYSTEM_DEADLINE_TAB_ID || prev === SYSTEM_DASHBOARD_TAB_ID || res.state.tabs.some((t) => t.id === prev)
-            ? prev
-            : res.state.tabs[0]?.id || 'tab_positions'
-        );
-        initialLoadFailedRef.current = false;
-        setInitialLoadFailed(false);
-      }
-
-      if (res.migrationCandidate) {
-        setMigrationCandidate(res.migrationCandidate);
-      }
-      if (res.health?.restoredFromBackup) {
-        showToast(
-          'Основной файл ot_database.json был повреждён — данные восстановлены из резервной копии.',
-          'warning'
-        );
-      } else if (res.health?.corruptedWarning || res.loadError || res.sessionLost) {
-        initialLoadFailedRef.current = Boolean(res.loadError || res.sessionLost);
-        setInitialLoadFailed(Boolean(res.loadError || res.sessionLost));
-        const isUsb = Boolean(res.health?.usbDisconnected || res.loadErrorKind === 'usb');
-        setSaveStatus(isUsb ? 'usb_disconnected' : 'error');
-        setUsbDisconnected(isUsb);
-        setSaveErrorKind(res.loadErrorKind || (res.sessionLost ? 'session_lost' : 'disk_write'));
-        setSaveErrorMessage(
-          res.loadError || res.health?.message || 'Ошибка чтения базы данных с диска'
-        );
-        showToast(res.loadError || 'Внимание: ошибка чтения файла базы данных.', 'error');
-      }
-
-      setIsBootstrapping(false);
-    };
-    void init();
-    return () => {
-      cancelled = true;
-    };
-  }, [showToast]);
-
-  // Native heartbeat (detects server drop, USB disconnect, revision drift, and auto-recovers pending edits) + shutdown/unsaved guard
-  useEffect(() => {
-    if (storageMode !== 'native-fs') return;
-
-    const runHeartbeatCheck = async () => {
-      if (heartbeatBusyRef.current) return;
-      heartbeatBusyRef.current = true;
-      try {
-        const hb = await localApiClient.heartbeat();
-        const evalRes = evaluateRecoveryState({
-          heartbeatOk: hb.ok,
-          heartbeatRevision: hb.revision,
-          localRevision: getCurrentRevision(),
-          hasUnsavedChanges: hasUnsavedChangesRef.current,
-          initialLoadFailed: initialLoadFailedRef.current,
-          currentSaveStatus: saveStatusRef.current,
-          usbDisconnected: hb.usbDisconnected,
-          errorKind: hb.errorKind,
-          errorMessage: hb.error
-        });
-
-        if (evalRes.action === 'server_error') {
-          const isUsb = Boolean(evalRes.usbDisconnected);
-          setUsbDisconnected(isUsb);
-          setSaveStatus(isUsb ? 'usb_disconnected' : 'error');
-          setSaveErrorKind(evalRes.errorKind || 'connection');
-          setSaveErrorMessage(evalRes.message || 'Потеряна связь с сервером OT-Baza.exe');
-        } else if (evalRes.action === 'conflict') {
-          setUsbDisconnected(false);
-          setSaveStatus('conflict');
-          setSaveErrorKind('conflict');
-          setConflictServerRevision(evalRes.serverRevision ?? null);
-          setSaveErrorMessage(
-            evalRes.message || 'Конфликт версий: файл на диске был обновлён.'
-          );
-        } else if (evalRes.action === 'retry_unsaved') {
-          setUsbDisconnected(false);
-          await persistState(latestDbRef.current, false, { isAutoRecovery: true });
-        } else if (evalRes.action === 'clear_error') {
-          setUsbDisconnected(false);
-          setSaveStatus('saved');
-          setSaveErrorKind(null);
-          setSaveErrorMessage(null);
-          setConflictServerRevision(null);
-        } else if (hb.ok) {
-          setUsbDisconnected(false);
-        }
-      } finally {
-        heartbeatBusyRef.current = false;
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void runHeartbeatCheck();
-    }, 4000);
-
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void runHeartbeatCheck();
-      }
-    };
-    const handleOnline = () => {
-      void runHeartbeatCheck();
-    };
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (hasUnsavedChangesRef.current) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    const handlePageHide = () => {
-      localApiClient.notifyShutdown();
-    };
-
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('pagehide', handlePageHide);
-
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('pagehide', handlePageHide);
-    };
-  }, [persistState, storageMode]);
+  const {
+    storageMode,
+    workspaceFolderName,
+    workspaceStatus,
+    isBootstrapping,
+    saveStatus,
+    setSaveStatus,
+    saveErrorMessage,
+    setSaveErrorMessage,
+    saveErrorKind,
+    setSaveErrorKind,
+    hasUnsavedChanges,
+    setHasUnsavedChanges,
+    hasUnsavedChangesRef,
+    conflictServerRevision,
+    setConflictServerRevision,
+    pendingForceOverwriteConfirm,
+    setPendingForceOverwriteConfirm,
+    initialLoadFailed,
+    setInitialLoadFailed,
+    initialLoadFailedRef,
+    usbDisconnected,
+    setUsbDisconnected,
+    migrationCandidate,
+    setMigrationCandidate,
+    saveQueueRef,
+    persistState,
+    handleReloadFromDisk,
+    handleRetrySave,
+    handleConnectWorkspace,
+    handleRequestWorkspaceAccess,
+    handleDisconnectWorkspace
+  } = usePersistenceEngine({
+    latestDbRef,
+    setDbState,
+    setActiveTabId,
+    setSelectedRowIds,
+    clearRowHighlight,
+    shownToastKeysRef,
+    showToast,
+    showThrottledErrorToast
+  });
 
   const activeEntity =
     dbState.entities.find((e) => e.id === dbState.activeEntityId) || dbState.entities[0];
@@ -1965,888 +1633,41 @@ export default function App() {
     showToast('Юридическое лицо удалено из базы.', 'info');
   };
 
-  // ===================== GENERATED DOCS & ARCHIVE LIFECYCLE =====================
+  const {
+    handleRecordGeneratedDoc,
+    handleArchiveDoc,
+    handleRestoreDoc,
+    handleDeleteDoc
+  } = useGeneratedDocsActions({
+    latestDbRef,
+    saveQueueRef,
+    updateDbState,
+    showToast
+  });
 
-  const handleRecordGeneratedDoc = (payload: RecordGeneratedDocPayload): Promise<string> => {
-    const run = docRecordQueueRef.current.then(async () => {
-      const dataBase64 =
-        !localApiClient.isNative() && payload.blob.size <= 1_500_000
-          ? await documentGenerator.blobToBase64(payload.blob)
-          : undefined;
-
-      const regResult = registerGeneratedDocument(latestDbRef.current.generatedDocs || [], {
-        id: createUniqueId('gdoc'),
-        title: payload.title,
-        fileName: payload.fileName,
-        category: payload.category,
-        format: payload.format,
-        sourceTabName: payload.sourceTabName,
-        sourceTabId: payload.sourceTabId,
-        rowIdentifier: payload.rowIdentifier,
-        sizeFormatted: formatBytesReadable(payload.blob.size),
-        dataBase64
-      });
-
-      if (documentStorageService.hasDiskStorage()) {
-        for (const transition of regResult.archivedTransitions) {
-          const moveRes = await documentStorageService.moveDocumentBlob(
-            transition.fromPath,
-            transition.toPath
-          );
-          if (!moveRes.ok) {
-            showToast(
-              moveRes.message || `Не удалось перенести старую версию в ${transition.toPath}`,
-              'warning'
-            );
-          }
-        }
-      }
-
-      if (payload.skipBrowserDownload) {
-        if (localApiClient.isNative()) {
-          await localApiClient.saveFileToBucket(
-            'documents',
-            regResult.newRecord.relativePath,
-            payload.blob
-          );
-        }
-      } else {
-        await documentGenerator.saveAndDownloadBlob(
-          payload.blob,
-          regResult.newRecord.fileName,
-          true,
-          regResult.newRecord.relativePath
-        );
-      }
-
-      // Рабочая папка подключена (не native HTTP): дублируем документ на диск (documents/<Категория>/<файл>)
-      if (!localApiClient.isNative() && workspaceFolderService.isConnected()) {
-        const writeRes = await documentStorageService.saveDocumentBlob(
-          regResult.newRecord.relativePath,
-          payload.blob
-        );
-        if (!writeRes.ok) {
-          showToast(
-            `Документ сформирован, но не сохранён в рабочую папку: ${writeRes.message || 'ошибка записи'}`,
-            'warning'
-          );
-        }
-      }
-
-      updateDbState((prev) => {
-        // Merge by id instead of replacing the whole registry: the snapshot used to
-        // compute regResult is stale after the awaited file operations.
-        const prevDocs = prev.generatedDocs || [];
-        const transitionedIds = new Set(regResult.archivedTransitions.map((t) => t.archivedRecord.id));
-        const merged = new Map(prevDocs.map((doc) => [doc.id, doc] as const));
-        regResult.nextDocs.forEach((doc) => {
-          if (
-            doc.id === regResult.newRecord.id ||
-            transitionedIds.has(doc.id) ||
-            merged.has(doc.id)
-          ) {
-            merged.set(doc.id, doc);
-          }
-        });
-        const rest = Array.from(merged.values()).filter((doc) => doc.id !== regResult.newRecord.id);
-        return { ...prev, generatedDocs: [regResult.newRecord, ...rest] };
-      });
-      await saveQueueRef.current;
-
-      if (regResult.archivedTransitions.length > 0) {
-        const folder = regResult.archivedTransitions[0].archivedRecord.archiveDateFolder;
-        showToast(
-          `Предыдущая версия перенесена в «${payload.category}/АРХИВ/${folder}»`,
-          'info'
-        );
-      }
-
-      return regResult.newRecord.id;
-    });
-
-    docRecordQueueRef.current = run.then(() => undefined).catch(() => undefined);
-    return run;
-  };
-
-  const handleArchiveDoc = async (docId: string) => {
-    const result = archiveExistingDocManually(latestDbRef.current.generatedDocs || [], docId);
-    if (!result.transition) return;
-
-    if (documentStorageService.hasDiskStorage()) {
-      const moveRes = await documentStorageService.moveDocumentBlob(
-        result.transition.fromPath,
-        result.transition.toPath
-      );
-      if (!moveRes.ok) {
-        showToast(moveRes.message || 'Не удалось перенести файл в папку АРХИВ на диске', 'error');
-        return;
-      }
-    }
-
-    updateDbState((prev) => ({
-      ...prev,
-      generatedDocs: result.nextDocs
-    }));
-    showToast(
-      `Документ перенесён в «${result.transition.archivedRecord.category}/АРХИВ/${result.transition.archivedRecord.archiveDateFolder}»`,
-      'info'
-    );
-  };
-
-  const handleRestoreDoc = async (docId: string) => {
-    const result = restoreArchivedDocument(latestDbRef.current.generatedDocs || [], docId);
-    if (!result.restoreTransition) return;
-
-    if (documentStorageService.hasDiskStorage()) {
-      const movedDisplaced: Array<{ fromPath: string; toPath: string }> = [];
-      for (const transition of result.displacedArchiveTransitions) {
-        const moveRes = await documentStorageService.moveDocumentBlob(
-          transition.fromPath,
-          transition.toPath
-        );
-        if (!moveRes.ok) {
-          showToast(
-            moveRes.message || 'Не удалось перенести текущую версию в АРХИВ перед восстановлением',
-            'error'
-          );
-          return;
-        }
-        movedDisplaced.push({ fromPath: transition.fromPath, toPath: transition.toPath });
-      }
-
-      const restoreMoveRes = await documentStorageService.moveDocumentBlob(
-        result.restoreTransition.fromPath,
-        result.restoreTransition.toPath
-      );
-      if (!restoreMoveRes.ok) {
-        for (const moved of movedDisplaced) {
-          await documentStorageService.moveDocumentBlob(moved.toPath, moved.fromPath);
-        }
-        showToast(
-          restoreMoveRes.message || 'Не удалось восстановить файл из папки АРХИВ на диске',
-          'error'
-        );
-        return;
-      }
-    }
-
-    updateDbState((prev) => ({
-      ...prev,
-      generatedDocs: result.nextDocs
-    }));
-
-    const restored = result.restoreTransition.restoredRecord;
-    if (result.displacedArchiveTransitions.length > 0) {
-      showToast(
-        `Документ «${restored.fileName}» восстановлен в «${restored.category}» (предыдущая актуальная версия перенесена в АРХИВ)`,
-        'success'
-      );
-    } else {
-      showToast(
-        `Документ «${restored.fileName}» восстановлен в «${restored.category}»`,
-        'success'
-      );
-    }
-  };
-
-  const handleDeleteDoc = async (docId: string) => {
-    const target = (latestDbRef.current.generatedDocs || []).find((d) => d.id === docId);
-    if (target && documentStorageService.hasDiskStorage()) {
-      const deleted = await documentStorageService.deleteDocumentBlob(target.relativePath);
-      if (!deleted) {
-        showToast('Не удалось удалить файл с диска; запись удалена из реестра.', 'warning');
-      }
-    }
-    updateDbState((prev) => ({
-      ...prev,
-      generatedDocs: (prev.generatedDocs || []).filter((d) => d.id !== docId)
-    }));
-    showToast('Документ удалён из реестра', 'info');
-  };
-
-  // ===================== WORKSPACE FOLDER (File System Access API) =====================
-
-  const handleConnectWorkspace = async (): Promise<boolean> => {
-    const res = await workspaceFolderService.connect();
-    if (!res.ok) {
-      showToast(res.error, 'error');
-      return false;
-    }
-    const snapshot = sanitizeDatabaseForExport(latestDbRef.current);
-    const writeRes = await workspaceFolderService.writeDatabaseText(
-      JSON.stringify({ ...snapshot, lastSaved: new Date().toISOString() }, null, 2)
-    );
-    if (!writeRes.ok) {
-      showToast(`Папка выбрана, но запись не удалась: ${writeRes.error}`, 'error');
-      return false;
-    }
-    setWorkspaceFolderName(res.folderName);
-    setWorkspaceStatus('connected');
-    setStorageMode('file-handle');
-    showToast(
-      `Рабочая папка «${res.folderName}» подключена: база сохраняется в data/ot_database.json`,
-      'success'
-    );
-    return true;
-  };
-
-  const handleRequestWorkspaceAccess = async (): Promise<boolean> => {
-    const access = await workspaceFolderService.requestAccess();
-    if (!access.ok) {
-      showToast(access.error || 'Браузер не предоставил доступ к папке', 'error');
-      return false;
-    }
-    const boot = await storageService.bootstrapDatabase();
-    setWorkspaceFolderName(boot.workspaceFolderName ?? null);
-    if (boot.mode === 'file-handle') {
-      setStorageMode('file-handle');
-      setWorkspaceStatus('connected');
-      setDbState(boot.state);
-      latestDbRef.current = boot.state;
-      showToast('Доступ к рабочей папке подтверждён — данные читаются с диска', 'success');
-      return true;
-    }
-    setWorkspaceStatus('disconnected');
-    showToast(boot.loadError || 'Не удалось прочитать базу из папки', 'error');
-    return false;
-  };
-
-  const handleDisconnectWorkspace = async (): Promise<void> => {
-    const current = latestDbRef.current;
-    await workspaceFolderService.disconnect();
-    setWorkspaceFolderName(null);
-    setWorkspaceStatus(workspaceFolderService.isSupported() ? 'disconnected' : 'unsupported');
-    setStorageMode('web-preview');
-    await persistState(current, true);
-    showToast('Рабочая папка отключена: данные теперь сохраняются в браузере', 'info');
-  };
-
-  // ===================== МОДУЛИ ЭТАПОВ И ОБЯЗАТЕЛЬСТВА =====================
-
-  const handleToggleModule = (moduleId: string, nextEnabled: boolean) => {
-    updateDbState((prev) =>
-      nextEnabled
-        ? moduleService.installModule(prev, moduleId)
-        : moduleService.disableModule(prev, moduleId)
-    );
-    const module = MODULE_DEFINITIONS.find((item) => item.id === moduleId);
-    showToast(
-      nextEnabled
-        ? `Модуль «${module?.title}» включён: вкладка, шаблоны и сроки добавлены`
-        : `Модуль «${module?.title}» отключён — данные сохранены в базе`,
-      'info'
-    );
-  };
-
-  const ensureEmployeePackage = (employeeRowId: string) => {
-    updateDbState((prev) => {
-      const tab = prev.tabs.find((item) => item.moduleId === 'employees');
-      const row = tab?.rows.find((candidate) => candidate.id === employeeRowId);
-      if (!tab || !row) return prev;
-      if (obligationService.isEmployeeDismissed(prev.employeeEvents, row.id, row)) return prev;
-      const hireDate = obligationService.getEmployeeHireDate(row);
-      if (!hireDate) return prev;
-      const context = obligationService.resolveEmployeeContext(prev.tabs, row);
-      const next = obligationService.ensureHireObligations(prev.employeeObligations || [], {
-        employeeRowId,
-        hireDateIso: hireDate,
-        context
-      });
-      if (next === prev.employeeObligations) return prev;
-      return { ...prev, employeeObligations: next };
-    });
-  };
-
-  const handleUpdateEmployee = (employeeRowId: string, patch: Record<string, any>) => {
-    updateDbState((prev) => {
-      const employeesTabBefore = prev.tabs.find((tab) => tab.moduleId === 'employees');
-      const prevRow = employeesTabBefore?.rows.find((r) => r.id === employeeRowId);
-      const changes: AuditLogFieldChange[] = [];
-      if (employeesTabBefore && prevRow) {
-        Object.keys(patch).forEach((colId) => {
-          const oldVal = formatAuditCellValue(prevRow[colId]);
-          const newVal = formatAuditCellValue(patch[colId]);
-          if (oldVal !== newVal) {
-            const colName = employeesTabBefore.columns.find((c) => c.id === colId)?.name || colId;
-            changes.push({ field: colName, oldValue: oldVal, newValue: newVal });
-          }
-        });
-      }
-      const tabs = employeesTabBefore
-        ? integrityService.applyMasterRowCascade(
-            prev.tabs,
-            employeesTabBefore.id,
-            employeeRowId,
-            patch
-          ).tabs
-        : prev.tabs;
-      const employeesTabNext = tabs.find((tab) => tab.moduleId === 'employees');
-      const updatedRow = employeesTabNext?.rows.find((row) => row.id === employeeRowId);
-      let employeeObligations = prev.employeeObligations || [];
-      if (updatedRow) {
-        const hireDate = obligationService.getEmployeeHireDate(updatedRow);
-        const context = obligationService.resolveEmployeeContext(tabs, updatedRow);
-        employeeObligations = obligationService.syncEmployeeObligationsForProfileChange(
-          employeeObligations,
-          {
-            employeeRowId,
-            hireDateIso: hireDate,
-            context,
-            dismissed: obligationService.isEmployeeDismissed(
-              prev.employeeEvents,
-              updatedRow.id,
-              updatedRow
-            )
-          }
-        );
-      }
-      const rowIdentifier =
-        employeesTabNext && updatedRow
-          ? resolveSafeRowIdentifier(updatedRow, employeesTabNext)
-          : undefined;
-      return {
-        ...prev,
-        tabs,
-        employeeObligations,
-        auditLog:
-          changes.length > 0
-            ? appendAuditLogEntries(prev.auditLog, [
-                createAuditLogEntry({
-                  action: 'update',
-                  tabId: employeesTabBefore?.id,
-                  tabName: employeesTabBefore?.name || 'Сотрудники',
-                  rowId: employeeRowId,
-                  rowIdentifier,
-                  summary: `Обновлена карточка работника ${rowIdentifier || ''}`.trim(),
-                  changes
-                })
-              ])
-            : prev.auditLog
-      };
-    });
-    showToast('Данные работника сохранены', 'success');
-  };
-
-  const handleEnsureAllEmployeePackages = () => {
-    updateDbState((prev) => {
-      const tab = prev.tabs.find((item) => item.moduleId === 'employees');
-      if (!tab) return prev;
-      let obligations = prev.employeeObligations || [];
-      tab.rows.forEach((row) => {
-        if (obligationService.isEmployeeDismissed(prev.employeeEvents, row.id, row)) return;
-        const hireDate = obligationService.getEmployeeHireDate(row);
-        if (!hireDate) return;
-        const context = obligationService.resolveEmployeeContext(prev.tabs, row);
-        obligations = obligationService.ensureHireObligations(obligations, {
-          employeeRowId: row.id,
-          hireDateIso: hireDate,
-          context
-        });
-      });
-      if (obligations === prev.employeeObligations) return prev;
-      return { ...prev, employeeObligations: obligations };
-    });
-    showToast('Пакеты документов рассчитаны для сотрудников с датой приёма', 'success');
-  };
-
-  const handleAddEmployee = () => {
-    const tab = dbState.tabs.find((item) => item.moduleId === 'employees');
-    if (!tab) {
-      showToast('Модуль «Сотрудники» не включён — включите его в разделе «Модули этапов»', 'error');
-      return;
-    }
-    const newRow: Record<string, any> = { id: createUniqueId('row_emp') };
-    tab.columns.forEach((column) => {
-      if (column.type === 'date') newRow[column.id] = column.id === 'emp_hire_date' ? todayIso : '';
-      else if (column.type === 'number') newRow[column.id] = '';
-      else if (column.type === 'boolean') newRow[column.id] = false;
-      else if (column.type === 'deadline_control') newRow[column.id] = {};
-      else newRow[column.id] = '';
-    });
-    if ('emp_hire_date' in newRow) newRow.emp_hire_date = todayIso;
-
-    const context = obligationService.resolveEmployeeContext(dbState.tabs, newRow as any);
-    const nextObligations = obligationService.ensureHireObligations(dbState.employeeObligations || [], {
-      employeeRowId: newRow.id,
-      hireDateIso: todayIso,
-      context
-    });
-
-    updateDbState((prev) => ({
-      ...prev,
-      tabs: prev.tabs.map((item) =>
-        item.id === tab.id ? { ...item, rows: [newRow as any, ...item.rows] } : item
-      ),
-      employeeObligations: nextObligations,
-      auditLog: appendAuditLogEntries(prev.auditLog, [
-        createAuditLogEntry({
-          action: 'create',
-          tabId: tab.id,
-          tabName: tab.name,
-          rowId: newRow.id,
-          summary: 'Добавлена карточка нового работника'
-        })
-      ])
-    }));
-
-    setEmployeeCardRowId(newRow.id);
-    showToast('Сотрудник добавлен: пакет документов и сроки рассчитаны', 'success');
-  };
-
-  const handleRegisterEmployeeEvent = (
-    employeeRowId: string,
-    type: EmployeeEventType,
-    dateIso: string,
-    note?: string,
-    options?: { newPosition?: string; newDepartment?: string }
-  ) => {
-    const transferSuffix =
-      type === 'transfer' && (options?.newPosition || options?.newDepartment)
-        ? [options?.newPosition, options?.newDepartment].filter(Boolean).join(' / ')
-        : '';
-    const combinedNote = [note, transferSuffix].filter(Boolean).join(' · ') || undefined;
-
-    const event: EmployeeEvent = {
-      id: createUniqueId('evt'),
-      employeeRowId,
-      type,
-      date: dateIso,
-      note: combinedNote,
-      createdAt: new Date().toISOString()
-    };
-
-    updateDbState((prev) => {
-      const employeesTabRef = prev.tabs.find((item) => item.moduleId === 'employees');
-      const row = employeesTabRef?.rows.find((candidate) => candidate.id === employeeRowId);
-      if (!employeesTabRef || !row) return prev;
-
-      let nextTabs = prev.tabs;
-      const changes: AuditLogFieldChange[] = [];
-
-      if (type === 'dismissal') {
-        const hasStatusCol = employeesTabRef.columns.some((c) => c.id === 'emp_status');
-        if (hasStatusCol) {
-          changes.push({
-            field: employeesTabRef.columns.find((c) => c.id === 'emp_status')?.name || 'Статус',
-            oldValue: formatAuditCellValue(row.emp_status),
-            newValue: 'Уволен'
-          });
-          nextTabs = integrityService.applyMasterRowCascade(
-            nextTabs,
-            employeesTabRef.id,
-            employeeRowId,
-            { emp_status: 'Уволен' }
-          ).tabs;
-        } else {
-          nextTabs = nextTabs.map((t) =>
-            t.id === employeesTabRef.id
-              ? {
-                  ...t,
-                  rows: t.rows.map((r) => (r.id === employeeRowId ? { ...r, emp_status: 'Уволен' } : r))
-                }
-              : t
-          );
-        }
-      } else if (type === 'transfer' && (options?.newPosition || options?.newDepartment)) {
-        const posColId =
-          employeesTabRef.columns.find(
-            (c) =>
-              c.id === 'emp_pos' ||
-              c.id === 'emp_position' ||
-              c.relation?.masterColumnId === 'pos_title' ||
-              /должность/i.test(c.name)
-          )?.id || 'emp_pos';
-        const deptColId =
-          employeesTabRef.columns.find(
-            (c) =>
-              c.id === 'emp_dept' ||
-              c.relation?.masterColumnId === 'pos_dept' ||
-              /подразделение/i.test(c.name)
-          )?.id || 'emp_dept';
-
-        const patch: Record<string, any> = {};
-        if (options?.newPosition && String(row[posColId] ?? '') !== options.newPosition) {
-          patch[posColId] = options.newPosition;
-        }
-        if (options?.newDepartment !== undefined && String(row[deptColId] ?? '') !== options.newDepartment) {
-          patch[deptColId] = options.newDepartment;
-        }
-        if (Object.keys(patch).length > 0) {
-          Object.keys(patch).forEach((colId) => {
-            const colName = employeesTabRef.columns.find((c) => c.id === colId)?.name || colId;
-            changes.push({
-              field: colName,
-              oldValue: formatAuditCellValue(row[colId]),
-              newValue: formatAuditCellValue(patch[colId])
-            });
-          });
-          nextTabs = integrityService.applyMasterRowCascade(
-            nextTabs,
-            employeesTabRef.id,
-            employeeRowId,
-            patch
-          ).tabs;
-        }
-      }
-
-      const nextEmployeesTab = nextTabs.find((item) => item.id === employeesTabRef.id);
-      const updatedRow = nextEmployeesTab?.rows.find((candidate) => candidate.id === employeeRowId) || row;
-      const context = obligationService.resolveEmployeeContext(nextTabs, updatedRow);
-      let obligations = prev.employeeObligations || [];
-      if (type === 'hire') {
-        obligations = obligationService.ensureHireObligations(obligations, {
-          employeeRowId,
-          hireDateIso: dateIso,
-          context,
-          event
-        });
-      } else {
-        if (type === 'transfer') {
-          obligations = obligationService.syncEmployeeObligationsForProfileChange(obligations, {
-            employeeRowId,
-            hireDateIso: obligationService.getEmployeeHireDate(updatedRow),
-            context,
-            dismissed: obligationService.isEmployeeDismissed(prev.employeeEvents, employeeRowId, updatedRow)
-          });
-        }
-        obligations = obligationService.ensureEventObligations(obligations, {
-          employeeRowId,
-          event,
-          context
-        });
-        if (type === 'dismissal') {
-          obligations = obligationService.skipPendingObligationsForDismissal(
-            obligations,
-            employeeRowId,
-            event.id
-          );
-        }
-      }
-      const rowIdentifier = resolveSafeRowIdentifier(updatedRow, nextEmployeesTab || employeesTabRef);
-      return {
-        ...prev,
-        tabs: nextTabs,
-        employeeEvents: [...(prev.employeeEvents || []), event],
-        employeeObligations: obligations,
-        auditLog: appendAuditLogEntries(prev.auditLog, [
-          createAuditLogEntry({
-            action: 'obligation',
-            tabId: employeesTabRef.id,
-            tabName: employeesTabRef.name || 'Сотрудники',
-            rowId: employeeRowId,
-            rowIdentifier,
-            summary: `Событие «${EMPLOYEE_EVENT_LABELS[type]}» (${formatIsoToDisplay(dateIso)})`,
-            changes: changes.length > 0 ? changes : undefined
-          })
-        ])
-      };
-    });
-
-    showToast(
-      type === 'dismissal'
-        ? 'Событие «Увольнение» зарегистрировано: статус обновлён, сформированы задачи закрытия'
-        : `Событие «${EMPLOYEE_EVENT_LABELS[type]}» зарегистрировано: требования и сроки добавлены`,
-      'success'
-    );
-  };
-
-  const handleCompleteObligation = (obligationId: string) => {
-    updateDbState((prev) => {
-      const target = (prev.employeeObligations || []).find((o) => o.id === obligationId);
-      const next = obligationService.completeObligation(
-        prev.employeeObligations || [],
-        obligationId,
-        todayIso
-      );
-      const nextTabs = target
-        ? obligationService.syncDeadlineControlFromObligation(
-            prev.tabs,
-            target,
-            'complete',
-            todayIso
-          )
-        : prev.tabs;
-      return {
-        ...prev,
-        tabs: nextTabs,
-        employeeObligations: next,
-        auditLog: target
-          ? appendAuditLogEntries(prev.auditLog, [
-              createAuditLogEntry({
-                action: 'obligation',
-                rowId: target.employeeRowId,
-                summary: `Выполнено обязательство: ${target.title}`
-              })
-            ])
-          : prev.auditLog
-      };
-    });
-  };
-
-  const handleReopenObligation = (obligationId: string) => {
-    updateDbState((prev) => {
-      const target = (prev.employeeObligations || []).find((o) => o.id === obligationId);
-      const next = obligationService.reopenObligation(
-        prev.employeeObligations || [],
-        obligationId
-      );
-      const nextTabs = target
-        ? obligationService.syncDeadlineControlFromObligation(prev.tabs, target, 'reopen')
-        : prev.tabs;
-      return {
-        ...prev,
-        tabs: nextTabs,
-        employeeObligations: next,
-        auditLog: target
-          ? appendAuditLogEntries(prev.auditLog, [
-              createAuditLogEntry({
-                action: 'obligation',
-                rowId: target.employeeRowId,
-                summary: `Возобновлено обязательство: ${target.title}`
-              })
-            ])
-          : prev.auditLog
-      };
-    });
-  };
-
-  const generateObligationDocArtifact = async (
-    obligationId: string,
-    options?: { skipBrowserDownload?: boolean; silentToast?: boolean }
-  ): Promise<{ docId: string; fileName: string; blob: Blob; category: string } | null> => {
-    const state = latestDbRef.current;
-    const obligation = (state.employeeObligations || []).find((item) => item.id === obligationId);
-    if (!obligation) return null;
-    const employeesTabRef = state.tabs.find((tab) => tab.moduleId === 'employees');
-    const employeeRow = employeesTabRef?.rows.find((row) => row.id === obligation.employeeRowId);
-    if (!employeesTabRef || !employeeRow) {
-      if (!options?.silentToast) showToast('Не найден работник для этого требования', 'error');
-      return null;
-    }
-    const template = obligation.templateId
-      ? state.templates.find(
-          (item) =>
-            !item.isArchived &&
-            (item.id === obligation.templateId ||
-              item.builtInId === obligation.templateId ||
-              item.id.startsWith(`${obligation.templateId}_`))
-        )
-      : undefined;
-    if (!template) {
-      if (!options?.silentToast) {
-        showToast(
-          `Для «${obligation.title}» нет шаблона — включите модуль этапа или добавьте шаблон в разделе «Шаблоны»`,
-          'error'
-        );
-      }
-      return null;
-    }
-
-    const moduleTab =
-      state.tabs.find(
-        (tab) => tab.moduleId === obligation.moduleId && tab.id !== employeesTabRef.id
-      ) || employeesTabRef;
-
-    let targetRow = obligation.linkedRowId
-      ? moduleTab.rows.find((row) => row.id === obligation.linkedRowId)
-      : undefined;
-    let createdRow: Record<string, any> | null = null;
-    if (!targetRow && moduleTab.id !== employeesTabRef.id) {
-      const linked = obligationService.buildLinkedRow(
-        moduleTab,
-        employeesTabRef,
-        employeeRow,
-        obligationService.getEmployeeHireDate(employeeRow),
-        state.tabs
-      );
-      targetRow = linked;
-      createdRow = linked;
-    }
-    const rowForGeneration = targetRow ?? employeeRow;
-    const employeeName = obligationService.getEmployeeDisplayName(employeeRow, employeesTabRef);
-
-    const eventDate = obligation.eventId
-      ? (state.employeeEvents || []).find((item) => item.id === obligation.eventId)?.date
-      : undefined;
-    const safeName =
-      `${template.name} — ${employeeName}`.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120) || template.name;
-    let fileName = `${safeName}.docx`;
-    const category = template.category || moduleTab.name;
-    let blob: Blob;
-
-    if (template.templateType === 'docx') {
-      const docxBuffer = await documentStorageService.readTemplateBuffer(
-        template.storageFileName,
-        template.dataBase64
-      );
-      if (!docxBuffer || docxBuffer.byteLength === 0) {
-        const msg = `Не найден исходный .docx файл шаблона «${template.name}»`;
-        if (!options?.silentToast) showToast(msg, 'error');
-        return null;
-      }
-      const rendered = documentGenerator.renderDocxFromBuffer(
-        template,
-        docxBuffer,
-        rowForGeneration,
-        moduleTab,
-        state.tabs,
-        state.tags,
-        activeEntity.profile,
-        {
-          holidays: state.settings.deadlineSettings?.holidays,
-          todayIso,
-          eventDateIso: eventDate || obligation.dueDate
-        }
-      );
-      blob = rendered.blob;
-      if (template.namingPattern && template.namingPattern !== 'Документ_{id}.docx') {
-        fileName = rendered.fileName;
-      }
-    } else {
-      const resolved = documentGenerator.resolveTemplateTagsDetailed(
-        template.contentTemplate,
-        rowForGeneration,
-        moduleTab,
-        state.tabs,
-        state.tags,
-        activeEntity.profile,
-        {
-          holidays: state.settings.deadlineSettings?.holidays,
-          todayIso,
-          eventDateIso: eventDate || obligation.dueDate
-        }
-      );
-      const resolvedText = resolved.text.replace(
-        /\{Дата_события\}/g,
-        formatIsoToDisplay(eventDate || obligation.dueDate || todayIso)
-      );
-      blob = await documentGenerator.generateDocx(template.name, resolvedText);
-    }
-
-    const docId = await handleRecordGeneratedDoc({
-      title: template.name,
-      fileName,
-      category,
-      format: 'docx',
-      blob,
-      sourceTabName: moduleTab.name,
-      sourceTabId: moduleTab.id,
-      rowIdentifier: employeeName,
-      skipBrowserDownload: options?.skipBrowserDownload
-    });
-
-    updateDbState((prev) => {
-      const tabs = createdRow
-        ? prev.tabs.map((tab) =>
-            tab.id === moduleTab.id
-              ? tab.rows.some((r) => r.id === createdRow!.id)
-                ? tab
-                : { ...tab, rows: [createdRow as any, ...tab.rows] }
-              : tab
-          )
-        : prev.tabs;
-      const employeeObligations = (prev.employeeObligations || []).map((item) =>
-        item.id === obligationId
-          ? { ...item, linkedRowId: rowForGeneration.id, generatedDocId: docId }
-          : item
-      );
-      return { ...prev, tabs, employeeObligations };
-    });
-    if (!options?.silentToast) {
-      showToast(`Документ «${template.name}» сформирован`, 'success');
-    }
-    return { docId, fileName, blob, category };
-  };
-
-  const handleGenerateObligationDocument = async (obligationId: string) => {
-    try {
-      await generateObligationDocArtifact(obligationId);
-    } catch (error: any) {
-      showToast(error?.message || 'Не удалось сформировать документ', 'error');
-    }
-  };
-
-  const handleGenerateEmployeePackage = async (employeeRowId: string) => {
-    setObligationsWorking(true);
-    try {
-      ensureEmployeePackage(employeeRowId);
-      const pending = (latestDbRef.current.employeeObligations || []).filter(
-        (item) =>
-          item.employeeRowId === employeeRowId && item.kind === 'document' && item.status !== 'done'
-      );
-      for (const item of pending) {
-        await generateObligationDocArtifact(item.id);
-      }
-      if (pending.length === 0) {
-        showToast('Все документы пакета уже сформированы', 'info');
-      }
-    } catch (error: any) {
-      showToast(error?.message || 'Не удалось сформировать пакет документов', 'error');
-    } finally {
-      setObligationsWorking(false);
-    }
-  };
-
-  const handleDownloadEmployeePackageZip = async (employeeRowId: string) => {
-    setObligationsWorking(true);
-    try {
-      ensureEmployeePackage(employeeRowId);
-      const stateSnapshot = latestDbRef.current;
-      const employeesTabRef = stateSnapshot.tabs.find((tab) => tab.moduleId === 'employees');
-      const empRow = employeesTabRef?.rows.find((r) => r.id === employeeRowId);
-      const empName =
-        employeesTabRef && empRow
-          ? obligationService.getEmployeeDisplayName(empRow, employeesTabRef)
-          : 'Сотрудник';
-
-      const docObligations = (stateSnapshot.employeeObligations || []).filter(
-        (item) => item.employeeRowId === employeeRowId && item.kind === 'document'
-      );
-
-      const entries: Array<{ name: string; data: Blob }> = [];
-      for (const item of docObligations) {
-        const existingDoc = item.generatedDocId
-          ? (latestDbRef.current.generatedDocs || []).find((d) => d.id === item.generatedDocId)
-          : undefined;
-        if (existingDoc) {
-          const blob = await documentStorageService.readDocumentBlob(
-            existingDoc.relativePath,
-            existingDoc.dataBase64,
-            existingDoc.format
-          );
-          if (blob) {
-            entries.push({ name: existingDoc.relativePath || existingDoc.fileName, data: blob });
-            continue;
-          }
-        }
-        const artifact = await generateObligationDocArtifact(item.id, {
-          skipBrowserDownload: true,
-          silentToast: true
-        });
-        if (artifact) {
-          entries.push({
-            name: `${artifact.category}/${artifact.fileName}`,
-            data: artifact.blob
-          });
-        }
-      }
-
-      if (entries.length === 0) {
-        showToast('Нет шаблонов для формирования ZIP-пакета этого сотрудника.', 'warning');
-        return;
-      }
-
-      const zipBlob = await packageFilesAsZip(entries);
-      const safeEmp = empName.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
-      const zipName = `Пакет_ОТ_${safeEmp}_${formatIsoToDisplay(todayIso)}.zip`;
-      portablePackageService.triggerBlobDownload(zipBlob, zipName);
-      showToast(`Скачан пакет сотрудника «${zipName}» (${entries.length} файл.)`, 'success');
-    } catch (error: any) {
-      showToast(error?.message || 'Не удалось упаковать документы сотрудника в ZIP', 'error');
-    } finally {
-      setObligationsWorking(false);
-    }
-  };
+  const {
+    obligationsWorking,
+    handleToggleModule,
+    ensureEmployeePackage,
+    handleUpdateEmployee,
+    handleEnsureAllEmployeePackages,
+    handleAddEmployee,
+    handleRegisterEmployeeEvent,
+    handleCompleteObligation,
+    handleReopenObligation,
+    handleGenerateObligationDocument,
+    handleGenerateEmployeePackage,
+    handleDownloadEmployeePackageZip
+  } = useObligationActions({
+    dbState,
+    activeEntity,
+    todayIso,
+    latestDbRef,
+    updateDbState,
+    setEmployeeCardRowId,
+    handleRecordGeneratedDoc,
+    showToast
+  });
 
   if (isBootstrapping) {
     return (
@@ -3071,81 +1892,19 @@ export default function App() {
         onOpenDeadlineControlTab={() => setActiveTabId(SYSTEM_DEADLINE_TAB_ID)}
       />
 
-      {/* Persistent Recovery Banner for Connection Loss / USB Disconnect / Write Error / Revision Conflict */}
-      {(saveStatus === 'usb_disconnected' || saveStatus === 'error' || saveStatus === 'conflict') && (
-        <div
-          role="alert"
-          className={`px-4 py-2 text-white text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 z-30 ${
-            saveStatus === 'conflict'
-              ? 'bg-amber-700'
-              : 'bg-red-600'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-medium min-w-0">
-            {saveStatus === 'usb_disconnected' ? (
-              <Usb className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span className="truncate sm:whitespace-normal">
-              <strong className="mr-1.5">
-                {saveStatus === 'conflict'
-                  ? 'Конфликт ревизий:'
-                  : saveStatus === 'usb_disconnected'
-                    ? 'Носитель отключён:'
-                    : saveErrorKind === 'connection'
-                      ? 'Потеряна связь с сервером:'
-                      : saveErrorKind === 'session_lost'
-                        ? 'Сессия потеряна:'
-                        : saveErrorKind === 'validation'
-                          ? 'Ошибка проверки данных:'
-                          : 'Ошибка записи на диск:'}
-              </strong>
-              {saveErrorMessage || 'Ошибка записи на диск. Подключите носитель и повторите сохранение.'}
-              {hasUnsavedChanges && ' (В окне есть несохранённые изменения — их можно выгрузить в JSON.)'}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {(saveStatus === 'conflict' || initialLoadFailed) && storageMode === 'native-fs' && (
-              <button
-                type="button"
-                onClick={() => void handleReloadFromDisk()}
-                className="px-2.5 py-1 bg-white text-slate-900 hover:bg-slate-100 rounded font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Загрузить с диска</span>
-              </button>
-            )}
-            {saveStatus === 'conflict' && conflictServerRevision !== null && (
-              <button
-                type="button"
-                onClick={() => setPendingForceOverwriteConfirm(true)}
-                className="px-2.5 py-1 bg-amber-950/70 hover:bg-amber-950 text-white rounded font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <span>Перезаписать диск моими данными</span>
-              </button>
-            )}
-            {saveStatus !== 'conflict' && saveErrorKind !== 'session_lost' && (
-              <button
-                type="button"
-                onClick={() => void handleRetrySave()}
-                className="px-2.5 py-1 bg-white text-red-700 hover:bg-red-50 rounded font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Повторить запись</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => storageService.exportDatabaseToFile(latestDbRef.current)}
-              className="px-2.5 py-1 bg-black/25 hover:bg-black/40 text-white rounded font-medium flex items-center gap-1 cursor-pointer"
-            >
-              <Download className="w-3 h-3" />
-              <span>Скачать копию JSON</span>
-            </button>
-          </div>
-        </div>
-      )}
+      <RecoveryBanner
+        saveStatus={saveStatus}
+        saveErrorKind={saveErrorKind}
+        saveErrorMessage={saveErrorMessage}
+        hasUnsavedChanges={hasUnsavedChanges}
+        initialLoadFailed={initialLoadFailed}
+        storageMode={storageMode}
+        conflictServerRevision={conflictServerRevision}
+        onReloadFromDisk={() => void handleReloadFromDisk()}
+        onRequestForceOverwrite={() => setPendingForceOverwriteConfirm(true)}
+        onRetrySave={() => void handleRetrySave()}
+        onExportBackupJson={() => storageService.exportDatabaseToFile(latestDbRef.current)}
+      />
 
       {/* 3. Multi-Tab Navigation Bar */}
       <TabBar
@@ -3728,61 +2487,21 @@ export default function App() {
         onApplyDependencies={handleApplyMasterDependencies}
       />
 
-      {/* Master Row Delete Impact Confirmation */}
-      <ConfirmDialog
-        isOpen={Boolean(pendingMasterRowDelete)}
-        danger
-        title="Удаление записей из мастер-таблицы"
-        description={
-          pendingMasterRowDelete
-            ? `Вы удаляете записи мастер-справочника, на которые ссылаются зависимые таблицы: ${pendingMasterRowDelete.summary}. После удаления в этих ячейках потребуется выбрать актуальное значение. Продолжить?`
-            : ''
-        }
-        confirmLabel="Удалить записи"
-        cancelLabel="Отмена"
-        onConfirm={() => {
-          if (pendingMasterRowDelete) {
-            executeRowDelete(pendingMasterRowDelete.tabId, pendingMasterRowDelete.rowIds);
-          }
-          setPendingMasterRowDelete(null);
-        }}
-        onCancel={() => setPendingMasterRowDelete(null)}
-      />
-
-      {/* Force Overwrite Confirmation on Revision Conflict */}
-      <ConfirmDialog
-        isOpen={pendingForceOverwriteConfirm}
-        danger
-        title="Перезаписать файл базы на диске?"
-        description={
-          conflictServerRevision !== null
-            ? `Файл ./data/ot_database.json на диске имеет более новую ревизию №${conflictServerRevision} (в текущем окне ревизия №${getCurrentRevision()}). Если продолжить, изменения из этого окна перезапишут дисковую версию, а предыдущая версия будет сохранена в ./data/backups.`
-            : 'Файл на диске изменился. Перезаписать его текущими данными из этого окна?'
-        }
-        confirmLabel="Перезаписать диск"
-        cancelLabel="Отмена"
-        onConfirm={() => {
-          const rev = conflictServerRevision ?? getCurrentRevision();
+      <AppConfirmDialogs
+        dbState={dbState}
+        storageMode={storageMode}
+        conflictServerRevision={conflictServerRevision}
+        pendingMasterRowDelete={pendingMasterRowDelete}
+        onConfirmMasterRowDelete={(pending) => executeRowDelete(pending.tabId, pending.rowIds)}
+        onCancelMasterRowDelete={() => setPendingMasterRowDelete(null)}
+        pendingForceOverwriteConfirm={pendingForceOverwriteConfirm}
+        onConfirmForceOverwrite={(expectedRevision) => {
           setPendingForceOverwriteConfirm(false);
-          void persistState(latestDbRef.current, true, {
-            expectedRevision: rev > 0 ? rev : undefined
-          });
+          void persistState(latestDbRef.current, true, { expectedRevision });
         }}
-        onCancel={() => setPendingForceOverwriteConfirm(false)}
-      />
-
-      {/* Legacy localStorage -> Disk Migration Dialog */}
-      <ConfirmDialog
-        isOpen={Boolean(migrationCandidate)}
-        title="Обнаружены данные в кэше браузера"
-        description={
-          migrationCandidate
-            ? `На диске (./data/ot_database.json) найдено записей: ${migrationCandidate.diskRowsCount}, а в кэше браузера от предыдущей веб-версии — ${migrationCandidate.legacyRowsCount}. Перенести данные из браузера на диск (с заменой файла) или использовать файл с диска?`
-            : ''
-        }
-        confirmLabel="Перенести из браузера на диск"
-        cancelLabel="Оставить файл с диска"
-        onConfirm={() => {
+        onCancelForceOverwrite={() => setPendingForceOverwriteConfirm(false)}
+        migrationCandidate={migrationCandidate}
+        onConfirmMigration={() => {
           if (migrationCandidate) {
             const legacyState = migrationCandidate.legacyState;
             setDbState(legacyState);
@@ -3793,7 +2512,6 @@ export default function App() {
             setMigrationCandidate(null);
             void persistState(legacyState, true).then((res) => {
               if (res.ok) {
-                // Drop the browser copy only after the disk write is confirmed.
                 storageService.clearLegacyLocalStorageMarker();
                 showToast('Данные перенесены из браузера на диск', 'success');
                 return;
@@ -3808,107 +2526,15 @@ export default function App() {
           storageService.clearLegacyLocalStorageMarker();
           setMigrationCandidate(null);
         }}
-        onCancel={() => {
+        onCancelMigration={() => {
           storageService.clearLegacyLocalStorageMarker();
           setMigrationCandidate(null);
           showToast('Используется единая база на диске ./data/ot_database.json', 'info');
         }}
+        pendingDeleteTabId={pendingDeleteTabId}
+        onCancelDeleteTab={() => setPendingDeleteTabId(null)}
+        onExecuteDeleteTab={(mode) => void confirmExecuteDeleteTab(mode)}
       />
-
-      {/* Non-blocking Tab Delete Confirmation Modal with Relations, Templates & Archive/Delete Choice */}
-      {pendingDeleteTabId && (() => {
-        const tabToDel = dbState.tabs.find((t) => t.id === pendingDeleteTabId);
-        if (!tabToDel) return null;
-        const impact = integrityService.getTabDeleteImpact(
-          pendingDeleteTabId,
-          dbState.tabs,
-          dbState.tags,
-          dbState.templates,
-          dbState.generatedDocs
-        );
-        return (
-          <AppModal
-            isOpen={Boolean(tabToDel)}
-            onClose={() => setPendingDeleteTabId(null)}
-            size="lg"
-            layer="nested"
-            icon={<AlertTriangle className="w-5 h-5" />}
-            iconTone="red"
-            title={`Удаление таблицы «${tabToDel.name}»`}
-            subtitle={
-              <>
-                Записей в таблице: <span className="font-mono tabular-nums">{tabToDel.rows.length}</span>
-              </>
-            }
-            /* P1 (20261129-ot-modal-scroll, цикл 1): список потерь (связи, шаблоны, теги,
-               документы) длиннее диалога — на 360×400 контент выше корня на 149 px, ни одного
-               скролл-элемента, все три кнопки футера вне экрана. `bodyScroll` даёт ровно один
-               слот прокрутки, отступы переехали с контента на него. */
-            bodyScroll
-            bodyClassName="p-5 space-y-4"
-            footer={
-              <>
-                <AppButton variant="secondary" size="sm" onClick={() => setPendingDeleteTabId(null)}>
-                  Отмена
-                </AppButton>
-                <AppButton
-                  variant="danger"
-                  size="sm"
-                  onClick={() => void confirmExecuteDeleteTab('purge')}
-                >
-                  Нет — удалить всё
-                </AppButton>
-                <AppButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void confirmExecuteDeleteTab('archive')}
-                >
-                  Да — переместить в архив
-                </AppButton>
-              </>
-            }
-          >
-            <div className="text-xs space-y-4">
-              <div className="text-slate-600 dark:text-slate-300 leading-relaxed space-y-2 bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                {impact.affectedTabs.length > 0 && (
-                  <p className="text-red-700 dark:text-red-300 font-medium">
-                    • Потеря связей: таблица используется как мастер для{' '}
-                    <strong>{impact.affectedTabs.map((t) => `${t.tabName} (${t.affectedRowCount} зап.)`).join(', ')}</strong>.
-                    Связанные столбцы станут обычным текстом.
-                  </p>
-                )}
-
-                {(impact.affectedTemplatesCount ?? 0) > 0 ? (
-                  <p className="text-red-700 dark:text-red-300 font-medium">
-                    • Привязанные шаблоны ({impact.affectedTemplatesCount} шт.):{' '}
-                    <strong>{impact.affectedTemplateNames?.join(', ')}</strong> — помимо потери связей, будут удалены или архивированы.
-                  </p>
-                ) : (
-                  <p>
-                    • Помимо возможных связей с другими вкладками, к этой таблице могут быть привязаны шаблоны и сформированные документы.
-                  </p>
-                )}
-
-                {impact.affectedTagsCount > 0 && (
-                  <p className="text-amber-700 dark:text-amber-300">
-                    • Теги шаблонов ({impact.affectedTagsCount} шт.) этой таблицы будут очищены.
-                  </p>
-                )}
-
-                {(impact.affectedDocsCount ?? 0) > 0 && (
-                  <p className="text-slate-700 dark:text-slate-300">
-                    • Сформированные документы по этой таблице: <strong className="font-mono tabular-nums">{impact.affectedDocsCount}</strong> шт.
-                  </p>
-                )}
-              </div>
-
-              <StatusBanner variant="warning" compact>
-                Удалить все связанные данные или переместить в архив?
-              </StatusBanner>
-            </div>
-          </AppModal>
-        );
-      })()}
     </div>
   );
 }

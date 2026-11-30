@@ -9,6 +9,7 @@ import {
   EncryptedBackupEnvelope,
   EncryptedBackupRequiredError,
   inspectDatabaseBackupText,
+  MIN_BACKUP_PASSPHRASE_LENGTH,
   SafeRestoreResult,
   storageService,
   summarizeDatabaseState
@@ -130,9 +131,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       return;
     }
 
-    if (exportPassphrase.length < 6) {
+    if (exportPassphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
       setStatusMessage({
-        text: 'Для шифрования копии задайте пароль длиной не менее 6 символов.',
+        text: `Для шифрования копии задайте пароль длиной не менее ${MIN_BACKUP_PASSPHRASE_LENGTH} символов.`,
         isError: true
       });
       return;
@@ -569,7 +570,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                           type={showExportPassphrase ? 'text' : 'password'}
                           value={exportPassphrase}
                           onChange={(e) => setExportPassphrase(e.target.value)}
-                          placeholder="Пароль (минимум 6 символов)"
+                          placeholder={`Пароль (минимум ${MIN_BACKUP_PASSPHRASE_LENGTH} символов)`}
                         />
                       </div>
                       <div className="flex items-center gap-1">

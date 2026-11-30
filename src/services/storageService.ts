@@ -38,9 +38,126 @@ import {
 export const STORAGE_KEY = 'ot_base_database_v1';
 const LEGACY_MIGRATION_DONE_KEY = 'ot_base_migrated_to_native_v1';
 export const PRE_RESTORE_BACKUP_KEY = 'ot_base_pre_restore_backup_v1';
+export const WEB_REVISION_KEY = 'ot_base_web_revision_v1';
+export const WEB_TAB_SYNC_CHANNEL = 'ot_base_tab_sync_v1';
 export const CURRENT_APP_DB_VERSION = '1.3.0';
 export const MAX_AUDIT_LOG_ENTRIES = 1000;
 export const PBKDF2_ITERATIONS = 210_000;
+export const MIN_BACKUP_PASSPHRASE_LENGTH = 6;
+
+const WEB_TAB_INSTANCE_ID = `tab_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+let knownWebRevision: number | null = null;
+
+function readStoredWebRevision(): number {
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const raw = localStorage.getItem(WEB_REVISION_KEY);
+    if (!raw) return 0;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function hasStoredWebRevisionKey(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(WEB_REVISION_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredWebRevision(revision: number): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(WEB_REVISION_KEY, String(revision));
+  } catch {
+    // ignore quota/restricted storage errors
+  }
+}
+
+function broadcastWebTabChange(revision: number): void {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(WEB_TAB_SYNC_CHANNEL);
+    channel.postMessage({
+      type: 'db_updated',
+      revision,
+      sourceTabId: WEB_TAB_INSTANCE_ID
+    });
+    channel.close();
+  } catch {
+    // BroadcastChannel may be unavailable in restricted contexts
+  }
+}
+
+export function getWebRevision(): number {
+  return knownWebRevision ?? readStoredWebRevision();
+}
+
+export function resetWebRevisionForTests(): void {
+  knownWebRevision = null;
+}
+
+export interface WebTabSyncEvent {
+  revision: number;
+  source: 'broadcast' | 'storage';
+}
+
+export function subscribeWebTabChanges(
+  onExternalChange: (event: WebTabSyncEvent) => void
+): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  let channel: BroadcastChannel | null = null;
+
+  const notifyIfExternal = (incomingRev: number, source: 'broadcast' | 'storage') => {
+    if (incomingRev <= 0) return;
+    const baseline = knownWebRevision ?? readStoredWebRevision();
+    if (incomingRev !== baseline) {
+      onExternalChange({ revision: incomingRev, source });
+    }
+  };
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== WEB_REVISION_KEY && event.key !== STORAGE_KEY) return;
+    const storedRev = readStoredWebRevision();
+    notifyIfExternal(storedRev, 'storage');
+  };
+
+  window.addEventListener('storage', handleStorage);
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(WEB_TAB_SYNC_CHANNEL);
+      channel.onmessage = (msg: MessageEvent) => {
+        const data = msg?.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.sourceTabId === WEB_TAB_INSTANCE_ID) return;
+        if (data.type === 'db_updated' && typeof data.revision === 'number') {
+          notifyIfExternal(data.revision, 'broadcast');
+        }
+      };
+    }
+  } catch {
+    channel = null;
+  }
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    if (channel) {
+      try {
+        channel.close();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
 
 export type CloneEntityMode = 'structure_only' | 'structure_and_masters' | 'full_copy';
 
@@ -440,8 +557,8 @@ export async function encryptDatabaseBackup(
   passphrase: string,
   options?: ExportDatabaseOptions
 ): Promise<EncryptedBackupEnvelope> {
-  if (!passphrase || passphrase.length < 4) {
-    throw new Error('Пароль шифрования должен содержать минимум 4 символа.');
+  if (!passphrase || passphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
+    throw new Error(`Пароль шифрования должен содержать минимум ${MIN_BACKUP_PASSPHRASE_LENGTH} символов.`);
   }
   const cryptoApi = getWebCrypto();
   const safeState = sanitizeDatabaseForExport(state, options);
@@ -1035,6 +1152,7 @@ export const storageService = {
       return INITIAL_DATABASE_STATE;
     }
     try {
+      knownWebRevision = readStoredWebRevision();
       const serialized = localStorage.getItem(STORAGE_KEY);
       if (serialized) {
         const parsed = JSON.parse(serialized);
@@ -1219,8 +1337,30 @@ export const storageService = {
       }
 
       try {
+        const storedRev = readStoredWebRevision();
+        if (!hasStoredWebRevisionKey()) {
+          knownWebRevision = 0;
+        } else if (knownWebRevision === null) {
+          knownWebRevision = storedRev;
+        }
+        const expectedRev = options?.expectedRevision ?? knownWebRevision;
+        if (storedRev > 0 && expectedRev !== storedRev) {
+          return {
+            ok: false,
+            isConflict: true,
+            errorKind: 'conflict',
+            errorCode: 'WEB_TAB_CONFLICT',
+            serverRevision: storedRev,
+            revision: knownWebRevision,
+            message: `База в браузере была изменена в другой вкладке (ревизия №${storedRev}, в текущей вкладке №${knownWebRevision}). Загрузите актуальную версию или перезапишите её.`
+          };
+        }
+        const nextRev = storedRev + 1;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-        return { ok: true };
+        writeStoredWebRevision(nextRev);
+        knownWebRevision = nextRev;
+        broadcastWebTabChange(nextRev);
+        return { ok: true, revision: nextRev };
       } catch (e: any) {
         const isQuota =
           e?.name === 'QuotaExceededError' ||
@@ -1253,8 +1393,12 @@ export const storageService = {
         ...sanitized,
         lastSaved: sanitized.lastSaved || new Date().toISOString()
       };
+      const nextRev = readStoredWebRevision() + 1;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-      return { ok: true };
+      writeStoredWebRevision(nextRev);
+      knownWebRevision = nextRev;
+      broadcastWebTabChange(nextRev);
+      return { ok: true, revision: nextRev };
     } catch (e: any) {
       console.error('Failed to save database to localStorage', e);
       return {
@@ -1308,6 +1452,10 @@ export const storageService = {
           );
         }
         localStorage.removeItem(STORAGE_KEY);
+        const nextRev = readStoredWebRevision() + 1;
+        writeStoredWebRevision(nextRev);
+        knownWebRevision = nextRev;
+        broadcastWebTabChange(nextRev);
       } catch {
         // Best-effort pre-reset snapshot in localStorage
       }
@@ -1437,7 +1585,11 @@ export const storageService = {
       }
     }
 
-    const saveRes = await storageService.saveDatabaseAsync(toSave);
+    const expectedWebRev = !localApiClient.isNative() ? readStoredWebRevision() : undefined;
+    const saveRes = await storageService.saveDatabaseAsync(
+      toSave,
+      expectedWebRev && expectedWebRev > 0 ? { expectedRevision: expectedWebRev } : undefined
+    );
     if (!saveRes.ok) {
       if (!localApiClient.isNative()) {
         try {

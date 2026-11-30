@@ -10,14 +10,19 @@ import {
   EncryptedBackupRequiredError,
   executeColumnsUpdateTransaction,
   formatAuditCellValue,
+  getWebRevision,
   inspectDatabaseBackupText,
   MAX_AUDIT_LOG_ENTRIES,
+  MIN_BACKUP_PASSPHRASE_LENGTH,
   normalizeDatabaseState,
   PRE_RESTORE_BACKUP_KEY,
+  resetWebRevisionForTests,
   sanitizeDatabaseForExport,
   STORAGE_KEY,
   storageService,
-  summarizeDatabaseState
+  subscribeWebTabChanges,
+  summarizeDatabaseState,
+  WEB_REVISION_KEY
 } from '../storageService';
 import { localApiClient } from '../localApiClient';
 import { INITIAL_DATABASE_STATE } from '../../data/initialDatabase';
@@ -849,6 +854,92 @@ describe('storageService', () => {
       const renormalized = normalizeDatabaseState(JSON.parse(JSON.stringify(updated)));
       expect(renormalized.auditLog).toHaveLength(1);
       expect(renormalized.auditLog?.[0].changes?.[0].newValue).toBe('Мастер');
+    });
+
+    it('enforces MIN_BACKUP_PASSPHRASE_LENGTH (6) on encrypt while keeping legacy decrypt compatible', async () => {
+      expect(MIN_BACKUP_PASSPHRASE_LENGTH).toBe(6);
+      await expect(encryptDatabaseBackup(INITIAL_DATABASE_STATE, '12345')).rejects.toThrow(/минимум 6/i);
+
+      // Verify decryptDatabaseBackup accepts any non-empty passphrase (no forced length block on legacy files)
+      await expect(
+        decryptDatabaseBackup(
+          {
+            format: 'ot-baza-encrypted-backup',
+            version: 1,
+            kdf: 'PBKDF2-SHA256',
+            iterations: 210_000,
+            cipher: 'AES-256-GCM',
+            saltB64: 'AAAAAAAAAAAAAAAAAAAAAA==',
+            ivB64: 'AAAAAAAAAAAAAAAA',
+            ciphertextB64: 'AAAA',
+            createdAt: new Date().toISOString()
+          },
+          '1234'
+        )
+      ).rejects.toThrow(/Неверный пароль/i);
+    });
+
+    it('detects web-preview cross-tab revision conflicts, supports expectedRevision overwrite, and notifies subscribers', async () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal('localStorage', {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k)
+      });
+      vi.spyOn(localApiClient, 'isNative').mockReturnValue(false);
+      vi.spyOn(localApiClient, 'isNativeSessionLost').mockReturnValue(false);
+      resetWebRevisionForTests();
+
+      const listeners = new Map<string, Set<(e: any) => void>>();
+      vi.stubGlobal('window', {
+        addEventListener: (ev: string, fn: (e: any) => void) => {
+          if (!listeners.has(ev)) listeners.set(ev, new Set());
+          listeners.get(ev)!.add(fn);
+        },
+        removeEventListener: (ev: string, fn: (e: any) => void) => {
+          listeners.get(ev)?.delete(fn);
+        }
+      });
+
+      const base = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE)) as DatabaseState;
+      const save1 = await storageService.saveDatabaseAsync(base);
+      expect(save1.ok).toBe(true);
+      expect(save1.revision).toBe(1);
+      expect(getWebRevision()).toBe(1);
+
+      const events: Array<{ revision: number; source: string }> = [];
+      const unsubscribe = subscribeWebTabChanges((ev) => events.push(ev));
+
+      // Simulate another browser tab writing revision 2
+      store.set(WEB_REVISION_KEY, '2');
+      for (const fn of listeners.get('storage') ?? []) {
+        fn({ key: WEB_REVISION_KEY });
+      }
+      expect(events).toEqual([{ revision: 2, source: 'storage' }]);
+
+      // Saving from this stale tab (known rev 1 vs stored rev 2) must return conflict
+      const conflictRes = await storageService.saveDatabaseAsync(base);
+      expect(conflictRes.ok).toBe(false);
+      expect(conflictRes.isConflict).toBe(true);
+      expect(conflictRes.errorKind).toBe('conflict');
+      expect(conflictRes.errorCode).toBe('WEB_TAB_CONFLICT');
+      expect(conflictRes.serverRevision).toBe(2);
+
+      // Force overwrite passing expectedRevision: 2 succeeds and bumps to 3
+      const overwriteRes = await storageService.saveDatabaseAsync(base, { expectedRevision: 2 });
+      expect(overwriteRes.ok).toBe(true);
+      expect(overwriteRes.revision).toBe(3);
+      expect(getWebRevision()).toBe(3);
+
+      // Reloading via loadDatabase syncs knownWebRevision to stored revision (e.g. 5 from another tab)
+      store.set(WEB_REVISION_KEY, '5');
+      storageService.loadDatabase();
+      expect(getWebRevision()).toBe(5);
+
+      unsubscribe();
+      resetWebRevisionForTests();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     });
   });
 });

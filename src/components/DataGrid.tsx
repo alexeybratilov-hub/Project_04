@@ -1,35 +1,37 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  Plus, Search, FileSpreadsheet, Download,
-  Trash2, Link2, ExternalLink, ArrowUpDown, ArrowUp,
-  ArrowDown, Check, BookOpen, FileText, Cpu,
-  Columns, CheckSquare, Square, X, Edit2,
-  AlertCircle, ChevronDown, ChevronLeft, ChevronRight, Rows3,
-  Maximize2, Copy, GripVertical, Calendar, AlertTriangle
+  Plus,
+  FileSpreadsheet,
+  Trash2,
+  Link2,
+  ExternalLink,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  FileText,
+  Cpu,
+  CheckSquare,
+  Square,
+  X,
+  Edit2,
+  ChevronDown,
+  Maximize2,
+  GripVertical,
+  Calendar,
+  AlertTriangle
 } from 'lucide-react';
 import { Column, ColumnType, DocumentTemplate, GridRowDensity, Row, Tab, Tag } from '../types/database';
 import { ImportHintCard } from './ImportHintCard';
 import { RelationCombobox } from './RelationCombobox';
-import { AppButton, AppModal, ConfirmDialog, StatusBanner, Z_INDEX } from './ui';
+import { Z_INDEX } from './ui';
+import { DeadlineAnchorRect } from './DeadlineCellPopover';
 import {
-  DeadlineAnchorRect,
-  DeadlineCellPopover,
-  getDeadlineStatusToneClasses
-} from './DeadlineCellPopover';
-import {
-  DEFAULT_DEADLINE_COLUMN_CONFIG,
-  DeadlineEvaluation,
   evaluateDeadlineCell,
   formatDeadlineCellDisplay,
-  formatIsoToDisplay,
   normalizeHolidaysList
 } from '../services/deadlineService';
 import { excelService, ValidationDiscrepancy } from '../services/excelService';
-import {
-  ColumnRenameImpact,
-  createUniqueId,
-  integrityService
-} from '../services/integrityService';
+import { integrityService } from '../services/integrityService';
 import {
   buildTsvFromSelection,
   getCellPerimeterFlags,
@@ -43,255 +45,44 @@ import {
   isSystemColumnId,
   remapGridSelectionAfterColumnMove
 } from '../utils/reorderUtils';
+import {
+  clampColumnWidth,
+  compareGridCellValues,
+  createQuickAddColumn,
+  DeadlineCellDisplayModel,
+  DEFAULT_COLUMN_WIDTH,
+  formatSafeHref,
+  getCellSearchableText,
+  getDeadlineCellDisplayModel,
+  isAlwaysWrappedColumn,
+  isCellLikelyTruncated,
+  NARROW_HEADER_BREAKPOINT,
+  TEXT_WRAP_MIN_WIDTH
+} from './datagrid/dataGridCellUtils';
+import { DataGridToolbar } from './datagrid/DataGridToolbar';
+import { DataGridPagination } from './datagrid/DataGridPagination';
+import {
+  CascadeConflictState,
+  DataGridDialogs,
+  PendingRenameConfirmState,
+  ViewingCellState
+} from './datagrid/DataGridDialogs';
 
-export const MIN_COLUMN_WIDTH = 88;
-export const MAX_COLUMN_WIDTH = 800;
-export const DEFAULT_COLUMN_WIDTH = 180;
-export const NARROW_HEADER_BREAKPOINT = 120;
-/** SPEC 20261129-ot-mobile §10.6: порог переноса считается по ширине колонки, не контента. */
-export const TEXT_WRAP_MIN_WIDTH = 200;
-
-/**
- * Колонки с идентифицирующими данными работника (AGENTS.md §5.1: «ФИО — переносить
- * при необходимости, не допускать потери фамилии», должность и подразделение —
- * переносить по словам). Для них перенос включён всегда при любой ширине, обрезка
- * с многоточием запрещена (SPEC §10.6). Отдельного `type`/`key` в модели данных
- * нет, поэтому распознаём по `id` и названию — так же, как это уже делают
- * `excelService` (emp_fio/emp_pos) и `resolveSafeRowIdentifier` в deadlineService.
- */
-export function isAlwaysWrappedColumn(column: Pick<Column, 'id' | 'name'>): boolean {
-  const colId = String(column.id || '').toLowerCase();
-  const colName = String(column.name || '').trim().toLowerCase();
-
-  if (/(^|_)(fio|f\.i\.o|worker_name|emp_name)($|_)/.test(colId)) return true;
-  /* Только настоящие «должность»-поля: голый префикс `pos_` брать нельзя —
-     так называются все столбцы таблицы «Штатное расписание» (pos_code, pos_salary…). */
-  if (/(^|_)(position|pos_title|emp_pos|emp_position)($|_)/.test(colId)) return true;
-  if (/(^|_)(dept|department|division|podrazdelenie)($|_)/.test(colId)) return true;
-
-  return /^(фио|ф\.\s*и\.\s*о|работник|сотрудник|пострадавш|должност|подразделен|професси)/.test(
-    colName
-  );
-}
-
-export function clampColumnWidth(width?: number): number {
-  const raw =
-    typeof width === 'number' && Number.isFinite(width) ? width : DEFAULT_COLUMN_WIDTH;
-  return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, Math.round(raw)));
-}
-
-export function createQuickAddColumn(
-  name: string,
-  type: ColumnType,
-  id: string = createUniqueId('col')
-): Column {
-  return {
-    id,
-    name,
-    type,
-    width: type === 'deadline_control' ? 210 : 180,
-    options: type === 'select' ? ['Вариант 1', 'Вариант 2'] : undefined,
-    deadlineConfig:
-      type === 'deadline_control' ? { ...DEFAULT_DEADLINE_COLUMN_CONFIG } : undefined
-  };
-}
-
-export interface DeadlineCellDisplayModel {
-  evaluation: DeadlineEvaluation;
-  primaryText: string;
-  secondaryText: string | null;
-  badgeLabel: string;
-  badgeToneClasses: string;
-  isManual: boolean;
-  isEmpty: boolean;
-  hasRawOriginal: boolean;
-  rawOriginalText?: string;
-  noteText?: string;
-  tooltip: string;
-}
-
-export function getDeadlineCellDisplayModel(
-  rawValue: unknown,
-  column: Column,
-  options?: { todayIso?: string; holidaysSet?: Set<string>; holidays?: string[] }
-): DeadlineCellDisplayModel {
-  const evaluation = evaluateDeadlineCell(rawValue, column.deadlineConfig, options);
-  const nextDisp = formatIsoToDisplay(evaluation.effectiveNextDate);
-  const actualDisp = formatIsoToDisplay(evaluation.actualDate);
-  const isManual = evaluation.nextDateSource === 'manual';
-  const rawOriginalText = evaluation.value._rawOriginal;
-  const hasRawOriginal = Boolean(rawOriginalText);
-  const noteText = evaluation.value.note;
-  const isEmpty = !nextDisp && !actualDisp && !hasRawOriginal && !noteText;
-
-  let primaryText = 'Не задан';
-  if (evaluation.status === 'completed' && actualDisp) {
-    primaryText = actualDisp;
-  } else if (nextDisp) {
-    primaryText = nextDisp;
-  } else if (actualDisp) {
-    primaryText = actualDisp;
-  } else if (hasRawOriginal && rawOriginalText) {
-    primaryText = rawOriginalText;
-  }
-
-  let secondaryText: string | null = null;
-  if (evaluation.status === 'completed') {
-    secondaryText = noteText || 'Разовое мероприятие';
-  } else if (nextDisp && actualDisp) {
-    secondaryText = `Факт: ${actualDisp}`;
-  } else if (nextDisp && !actualDisp) {
-    secondaryText = 'Факт не указан';
-  } else if (hasRawOriginal) {
-    secondaryText = 'Требует уточнения';
-  } else if (noteText) {
-    secondaryText = noteText;
-  }
-
-  const tooltipParts: string[] = [];
-  if (evaluation.status === 'completed' && actualDisp) {
-    tooltipParts.push(`Выполнено ${actualDisp} (разовое)`);
-  } else {
-    if (nextDisp) {
-      tooltipParts.push(`Следующий срок: ${nextDisp} (${isManual ? 'вручную' : 'авто'})`);
-    }
-    if (actualDisp) {
-      tooltipParts.push(`Последнее выполнение: ${actualDisp}`);
-    }
-  }
-  tooltipParts.push(`Статус: ${evaluation.statusLabel}`);
-  if (rawOriginalText) {
-    tooltipParts.push(`Исходный текст: «${rawOriginalText}»`);
-  }
-  if (noteText) {
-    tooltipParts.push(`Примечание: ${noteText}`);
-  }
-  tooltipParts.push('Двойной клик / F2 / Enter — изменить даты');
-
-  return {
-    evaluation,
-    primaryText,
-    secondaryText,
-    badgeLabel: evaluation.statusLabel,
-    badgeToneClasses: getDeadlineStatusToneClasses(evaluation.status),
-    isManual,
-    isEmpty,
-    hasRawOriginal,
-    rawOriginalText,
-    noteText,
-    tooltip: tooltipParts.join(' · ')
-  };
-}
-
-export function getCellSearchableText(
-  val: unknown,
-  column: Column,
-  options?: { todayIso?: string; holidaysSet?: Set<string> }
-): string {
-  if (column.type === 'deadline_control') {
-    const ev = evaluateDeadlineCell(val, column.deadlineConfig, options);
-    const parts = [
-      ev.actualDate,
-      formatIsoToDisplay(ev.actualDate),
-      ev.effectiveNextDate,
-      formatIsoToDisplay(ev.effectiveNextDate),
-      ev.statusLabel,
-      ev.value.note,
-      ev.value._rawOriginal,
-      ev.nextDateSource === 'manual' ? 'ручн вручную' : ''
-    ].filter((part): part is string => Boolean(part));
-    return parts.join(' ').toLowerCase();
-  }
-  if (val === undefined || val === null || typeof val === 'object') return '';
-  return String(val).toLowerCase();
-}
-
-export function compareGridCellValues(
-  valA: unknown,
-  valB: unknown,
-  column: Column | undefined,
-  sortDir: 'asc' | 'desc',
-  options?: { todayIso?: string; holidaysSet?: Set<string> }
-): number {
-  if (column?.type === 'deadline_control') {
-    const evA = evaluateDeadlineCell(valA, column.deadlineConfig, options);
-    const evB = evaluateDeadlineCell(valB, column.deadlineConfig, options);
-    const keyA = evA.effectiveNextDate || evA.actualDate || '';
-    const keyB = evB.effectiveNextDate || evB.actualDate || '';
-    if (keyA === keyB) {
-      const fallbackA = (evA.actualDate || evA.value.note || evA.value._rawOriginal || '').toLowerCase();
-      const fallbackB = (evB.actualDate || evB.value.note || evB.value._rawOriginal || '').toLowerCase();
-      if (fallbackA === fallbackB) return 0;
-      if (!fallbackA) return 1;
-      if (!fallbackB) return -1;
-      return sortDir === 'asc'
-        ? fallbackA < fallbackB
-          ? -1
-          : 1
-        : fallbackA < fallbackB
-          ? 1
-          : -1;
-    }
-    if (!keyA) return 1;
-    if (!keyB) return -1;
-    return sortDir === 'asc' ? (keyA < keyB ? -1 : 1) : keyA < keyB ? 1 : -1;
-  }
-
-  if (valA === valB) return 0;
-  if (valA === undefined || valA === null) return 1;
-  if (valB === undefined || valB === null) return -1;
-
-  if (typeof valA === 'number' && typeof valB === 'number') {
-    return sortDir === 'asc' ? valA - valB : valB - valA;
-  }
-  const strA = typeof valA === 'object' ? '' : String(valA).toLowerCase();
-  const strB = typeof valB === 'object' ? '' : String(valB).toLowerCase();
-  if (strA === strB) return 0;
-  if (strA < strB) return sortDir === 'asc' ? -1 : 1;
-  return sortDir === 'asc' ? 1 : -1;
-}
-
-function isLongCellValue(val: unknown): boolean {
-  if (val === undefined || val === null || typeof val === 'object') return false;
-  const s = String(val);
-  return s.length > 100 || s.includes('\n');
-}
-
-export function isCellLikelyTruncated(
-  val: unknown,
-  colWidth: number,
-  alwaysWrapped = false
-): boolean {
-  if (isLongCellValue(val)) return true;
-  if (val === undefined || val === null || typeof val === 'object') return false;
-  const str = String(val).trim();
-  if (!str) return false;
-  if (!alwaysWrapped && colWidth < TEXT_WRAP_MIN_WIDTH) {
-    const approxCharsFit = Math.max(12, Math.floor((colWidth - 28) / 7));
-    return str.length > approxCharsFit;
-  }
-  return false;
-}
-
-function formatSafeHref(raw: unknown): string | null {
-  const s = String(raw ?? '').trim();
-  if (!s) return null;
-  const lower = s.toLowerCase();
-  if (
-    lower.startsWith('javascript:') ||
-    lower.startsWith('data:') ||
-    lower.startsWith('vbscript:')
-  ) {
-    return null;
-  }
-  if (/^(https?:\/\/|mailto:|tel:)/i.test(s)) {
-    return s;
-  }
-  if (/^[^\s]+\.[a-zа-яё0-9]{2,}(\/[^\s]*)?$/i.test(s) && !s.includes('\\')) {
-    return `https://${s}`;
-  }
-  return null;
-}
+export {
+  MIN_COLUMN_WIDTH,
+  MAX_COLUMN_WIDTH,
+  DEFAULT_COLUMN_WIDTH,
+  NARROW_HEADER_BREAKPOINT,
+  TEXT_WRAP_MIN_WIDTH,
+  isAlwaysWrappedColumn,
+  clampColumnWidth,
+  createQuickAddColumn,
+  getDeadlineCellDisplayModel,
+  getCellSearchableText,
+  compareGridCellValues,
+  isCellLikelyTruncated
+} from './datagrid/dataGridCellUtils';
+export type { DeadlineCellDisplayModel } from './datagrid/dataGridCellUtils';
 
 interface DataGridProps {
   currentTab: Tab;
@@ -332,23 +123,6 @@ interface InlinePasteAnchor {
   colId: string;
   insertIndex: number;
   label: string;
-}
-
-interface CascadeConflictState {
-  rowId: string;
-  targetColName: string;
-  newValue: string;
-  clearedFieldsSummary: string;
-  patch: Record<string, any>;
-}
-
-interface ViewingCellState {
-  rowId: string;
-  colId: string;
-  colName: string;
-  colType: ColumnType;
-  rowIndex: number;
-  value: string;
 }
 
 export const DataGrid: React.FC<DataGridProps> = ({
@@ -449,12 +223,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
   const [renamingColId, setRenamingColId] = useState<string | null>(null);
   const [renamingColVal, setRenamingColVal] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [pendingRenameConfirm, setPendingRenameConfirm] = useState<{
-    columnId: string;
-    oldName: string;
-    newName: string;
-    impact: ColumnRenameImpact;
-  } | null>(null);
+  const [pendingRenameConfirm, setPendingRenameConfirm] = useState<PendingRenameConfirmState | null>(
+    null
+  );
   const suppressRenameBlurRef = useRef(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
@@ -1833,330 +1604,63 @@ export const DataGrid: React.FC<DataGridProps> = ({
       {/* Collapsible import format guide */}
       <ImportHintCard currentTab={currentTab} />
 
-      {/* Grid Toolbar */}
-      <div className="min-h-10 px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-[color:var(--lg-data-surface-strong)] text-xs">
-        {/* Left: Search + Quick Filters */}
-        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[220px]">
-          <div className="relative w-full max-w-[260px]">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              placeholder={`Поиск в «${currentTab.name}»... (Ctrl+F)`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-2.5 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-hidden focus:border-blue-500 transition-colors"
-            />
-          </div>
-
-          {deadlineCols.length > 0 && (
-            <select
-              aria-label="Фильтр по срокам"
-              value={deadlineFilter}
-              onChange={(e) =>
-                setDeadlineFilter(
-                  e.target.value as 'all' | 'attention' | 'overdue' | 'due_soon' | 'missing'
-                )
-              }
-              className="px-2 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 focus:outline-hidden focus:border-blue-500 cursor-pointer"
-              title="Быстрый фильтр по статусу сроков"
-            >
-              <option value="all">Сроки: все</option>
-              <option value="attention">Требуют внимания</option>
-              <option value="overdue">Только просроченные</option>
-              <option value="due_soon">Скоро срок</option>
-              <option value="missing">Без данных</option>
-            </select>
-          )}
-
-          {brokenRelationRowIds.size > 0 && (
-            <button
-              type="button"
-              onClick={() => setOnlyBrokenRelations((prev) => !prev)}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                onlyBrokenRelations
-                  ? 'bg-amber-600 text-white border-amber-700'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100'
-              }`}
-              title="Показать только строки с ненайденными значениями связей"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums">Битые связи · {brokenRelationRowIds.size}</span>
-            </button>
-          )}
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setDeadlineFilter('all');
-                setOnlyBrokenRelations(false);
-              }}
-              className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              Сбросить
-            </button>
-          )}
-        </div>
-
-        {/* Right: Actions + Density (labels always visible, wraps cleanly on narrow/scaled viewports) */}
-        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-          <button
-            type="button"
-            onClick={onAddRow}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-xs shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Добавить запись</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenExcelImport}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Загрузка данных из Excel (.xlsx / .csv)"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>Импорт Excel</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onExportExcel}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Выгрузить текущую вкладку в файл Excel (.xlsx)"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>Экспорт</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenColumnEditor}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Управление структурой столбцов, шириной, названиями и связями"
-          >
-            <Columns className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>Столбцы</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => updateRowDensity(rowDensity === 'compact' ? 'normal' : 'compact')}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title={rowDensity === 'compact' ? 'Плотность строк: Компактно (нажмите для обычной)' : 'Плотность строк: Обычная (нажмите для компактной)'}
-          >
-            <Rows3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>{rowDensity === 'compact' ? 'Компактно' : 'Обычный'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenNormativeDocs}
-            className="relative flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Прикрепленные нормативные документы (ГОСТ / Приказы Минтруда)"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-            <span>Нормативы</span>
-            {(sharedNormativeCount ?? currentTab.attachedDocs.length) > 0 && (
-              <span className="text-[11px] text-purple-700 dark:text-purple-300 font-mono tabular-nums font-semibold">
-                · {sharedNormativeCount ?? currentTab.attachedDocs.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTemplates(selectedRowIds.size > 0 ? Array.from(selectedRowIds) : undefined)}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Шаблоны, привязанные к этой таблице (DOCX и PDF)"
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Шаблоны</span>
-            {tabTemplatesCount > 0 && (
-              <span className="text-[11px] font-mono tabular-nums font-semibold opacity-80">
-                · {tabTemplatesCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Inline Paste Error Banner */}
-      {inlinePasteAlert && (
-        <div className="px-4 py-2.5 bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-800 text-xs text-red-900 dark:text-red-200 shrink-0 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
-              <span>{inlinePasteAlert.error}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setInlinePasteAlert(null)}
-              className="p-0.5 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer"
-              title="Закрыть предупреждение"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          {inlinePasteAlert.discrepancies.length > 0 && (
-            <div className="pl-6 space-y-0.5 max-h-28 overflow-y-auto text-[11px] font-mono">
-              {inlinePasteAlert.discrepancies.slice(0, 8).map((d, idx) => (
-                <div key={idx}>
-                  Строка {d.rowNumber}: {d.reason || `несовпадение в «${d.columnName}» (${String(d.value)})`}
-                </div>
-              ))}
-              {inlinePasteAlert.discrepancies.length > 8 && (
-                <div className="italic">...и ещё {inlinePasteAlert.discrepancies.length - 8} расхождений.</div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Inline Column Rename Validation Error Banner */}
-      {renameError && (
-        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900">
-          <StatusBanner variant="error" role="alert" compact>
-            <div className="flex items-center justify-between gap-3">
-              <span>{renameError}</span>
-              <button
-                type="button"
-                onClick={() => setRenameError(null)}
-                className="p-0.5 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
-                title="Закрыть предупреждение"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </StatusBanner>
-        </div>
-      )}
-
-      {/* Selected Rows Action Banner */}
-      {selectedRowIds.size > 0 && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-100 dark:border-blue-900/40 flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in-50 duration-100">
-          <span className="text-blue-900 dark:text-blue-200 font-medium">
-            Выбрано строк: <strong className="font-mono tabular-nums">{selectedRowIds.size}</strong> из {currentTab.rows.length}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenTemplates(Array.from(selectedRowIds))}
-              className="flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium transition-colors"
-            >
-              <FileText className="w-3 h-3" />
-              <span>Шаблоны ({selectedRowIds.size})</span>
-            </button>
-
-            {confirmDeleteBulk ? (
-              <div className="flex items-center gap-1.5 bg-red-100 dark:bg-red-950 px-2 py-1 rounded border border-red-300 dark:border-red-800">
-                <span className="text-red-800 dark:text-red-200 font-medium">Удалить {selectedRowIds.size} строк?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteRows(Array.from(selectedRowIds));
-                    updateSelectedRowIds(new Set());
-                    setConfirmDeleteBulk(false);
-                  }}
-                  className="px-2 py-0.5 bg-red-600 text-white rounded font-semibold hover:bg-red-700"
-                >
-                  Да
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteBulk(false)}
-                  className="px-2 py-0.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded"
-                >
-                  Нет
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteBulk(true)}
-                className="flex items-center gap-1 px-2.5 py-1 bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-950 dark:text-red-300 rounded font-medium transition-colors"
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>Удалить выбранные</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                updateSelectedRowIds(new Set());
-                setConfirmDeleteBulk(false);
-              }}
-              className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 ml-1"
-            >
-              Снять выбор
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Cell / Range / Column Selection Status Bar */}
-      {(selectionBounds || copiedFeedback) && (
-        <div
-          data-testid="grid-selection-bar"
-          className="px-4 py-1.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0"
-        >
-          <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300">
-            {selectionBounds && (
-              <>
-                <span className="font-medium text-blue-700 dark:text-blue-300">
-                  {gridSelection?.mode === 'column'
-                    ? selectionBounds.colCount === 1
-                      ? `Выделен столбец «${currentTab.columns[selectionBounds.minCol]?.name}» (${selectionBounds.rowCount} яч.)`
-                      : `Выделены столбцы: ${selectionBounds.colCount} (${selectionBounds.cellCount} яч.)`
-                    : selectionBounds.cellCount === 1
-                      ? `Выделена ячейка: «${currentTab.columns[selectionBounds.minCol]?.name}», строка #${selectionBounds.minRow + 1}`
-                      : `Выделен диапазон: ${selectionBounds.rowCount} × ${selectionBounds.colCount} (${selectionBounds.cellCount} яч.)`}
-                </span>
-                <span className="text-slate-400 hidden sm:inline">
-                  · Двойной клик / F2 / Enter — редактировать · Ctrl+C — копировать (TSV)
-                </span>
-              </>
-            )}
-            {copiedFeedback && (
-              <span
-                role="status"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 font-medium border border-emerald-200 dark:border-emerald-800"
-              >
-                <Check className="w-3 h-3" />
-                Скопировано в буфер (TSV): {copiedFeedback.cellCount} яч.
-              </span>
-            )}
-          </div>
-          {selectionBounds && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  copySelectionToClipboard();
-                }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer transition-colors"
-                title="Скопировать выделение в буфер обмена в формате TSV для Excel (Ctrl+C)"
-              >
-                <Copy className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                <span>Копировать TSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setGridSelection(null);
-                  setCopiedFeedback(null);
-                }}
-                className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              >
-                Сбросить
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <DataGridToolbar
+        tabName={currentTab.name}
+        totalRowCount={currentTab.rows.length}
+        columns={currentTab.columns}
+        searchInputRef={searchInputRef}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        hasDeadlineCols={deadlineCols.length > 0}
+        deadlineFilter={deadlineFilter}
+        onDeadlineFilterChange={setDeadlineFilter}
+        brokenRelationsCount={brokenRelationRowIds.size}
+        onlyBrokenRelations={onlyBrokenRelations}
+        onToggleOnlyBrokenRelations={() => setOnlyBrokenRelations((prev) => !prev)}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={() => {
+          setSearchQuery('');
+          setDeadlineFilter('all');
+          setOnlyBrokenRelations(false);
+        }}
+        rowDensity={rowDensity}
+        onToggleRowDensity={() => updateRowDensity(rowDensity === 'compact' ? 'normal' : 'compact')}
+        sharedNormativeCount={sharedNormativeCount}
+        attachedDocsCount={currentTab.attachedDocs.length}
+        tabTemplatesCount={tabTemplatesCount}
+        selectedRowIds={selectedRowIds}
+        onAddRow={onAddRow}
+        onOpenExcelImport={onOpenExcelImport}
+        onExportExcel={onExportExcel}
+        onOpenColumnEditor={onOpenColumnEditor}
+        onOpenNormativeDocs={onOpenNormativeDocs}
+        onOpenTemplates={onOpenTemplates}
+        inlinePasteAlert={inlinePasteAlert}
+        onCloseInlinePasteAlert={() => setInlinePasteAlert(null)}
+        renameError={renameError}
+        onCloseRenameError={() => setRenameError(null)}
+        confirmDeleteBulk={confirmDeleteBulk}
+        onSetConfirmDeleteBulk={setConfirmDeleteBulk}
+        onDeleteSelectedRows={() => {
+          onDeleteRows(Array.from(selectedRowIds));
+          updateSelectedRowIds(new Set());
+          setConfirmDeleteBulk(false);
+        }}
+        onClearSelectedRows={() => {
+          updateSelectedRowIds(new Set());
+          setConfirmDeleteBulk(false);
+        }}
+        gridSelection={gridSelection}
+        selectionBounds={selectionBounds}
+        copiedFeedback={copiedFeedback}
+        onCopySelectionToClipboard={() => {
+          void copySelectionToClipboard();
+        }}
+        onClearGridSelection={() => {
+          setGridSelection(null);
+          setCopiedFeedback(null);
+        }}
+      />
 
       {/* Table Canvas. Единственный горизонтальный скролл-контейнер таблицы:
           страница не должна скроллиться по горизонтали (SPEC FR-4 / SC-1 §10.9). */}
@@ -3345,136 +2849,33 @@ export const DataGrid: React.FC<DataGridProps> = ({
         })()}
       </div>
 
-      {/* Pagination Bar (activates cleanly when dataset grows beyond 50 rows) */}
-      {filteredRows.length > 50 && (
-        <div className="h-9 px-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="font-mono tabular-nums">
-              Показаны {pageStartIdx + 1}–{Math.min(pageStartIdx + pageSize, filteredRows.length)} из{' '}
-              <strong>{filteredRows.length.toLocaleString('ru-RU')}</strong>
-            </span>
-            <label className="hidden sm:flex items-center gap-1.5 text-slate-500">
-              <span>На странице:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  updatePageSize(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                className="px-1.5 py-0.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-[11px] font-mono"
-              >
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value={250}>250</option>
-                <option value={500}>500</option>
-              </select>
-            </label>
-          </div>
+      <DataGridPagination
+        totalFilteredRows={filteredRows.length}
+        pageStartIdx={pageStartIdx}
+        pageSize={pageSize}
+        safePage={safePage}
+        totalPages={totalPages}
+        onChangePageSize={(nextSize) => {
+          updatePageSize(nextSize);
+          setCurrentPage(1);
+        }}
+        onPrevPage={() => setCurrentPage((p) => Math.max(1, p - 1))}
+        onNextPage={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+      />
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={safePage <= 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Предыдущая страница"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <span className="font-mono tabular-nums px-2">
-              {safePage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Следующая страница"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* CASCADE CONFLICT CONFIRMATION DIALOG (prevents silent sibling cell reset) */}
-      <ConfirmDialog
-        isOpen={Boolean(cascadeConflict)}
-        danger
-        title="Несовместимость связанных полей"
-        description={
-          cascadeConflict
-            ? `Выбрано «${cascadeConflict.newValue}» в столбце «${cascadeConflict.targetColName}». По мастер-таблице это значение не сочетается с заполненным полем: ${cascadeConflict.clearedFieldsSummary}. Очистить несовместимое значение и применить выбор?`
-            : ''
-        }
-        confirmLabel="Очистить и применить"
-        cancelLabel="Отмена"
-        onConfirm={() => {
+      <DataGridDialogs
+        currentTab={currentTab}
+        holidays={holidays}
+        cascadeConflict={cascadeConflict}
+        onConfirmCascadeConflict={() => {
           if (cascadeConflict && onUpdateRowMulti) {
             onUpdateRowMulti(cascadeConflict.rowId, cascadeConflict.patch);
           }
           setCascadeConflict(null);
         }}
-        onCancel={() => setCascadeConflict(null)}
-      />
-
-      {/* COLUMN RENAME DEPENDENCY WARNING DIALOG */}
-      <ConfirmDialog
-        isOpen={Boolean(pendingRenameConfirm)}
-        title={
-          pendingRenameConfirm
-            ? `Переименовать столбец «${pendingRenameConfirm.oldName}» в «${pendingRenameConfirm.newName}»?`
-            : ''
-        }
-        description={
-          pendingRenameConfirm ? (
-            <div className="space-y-2 text-xs leading-relaxed">
-              <p>
-                С этим столбцом связаны элементы конфигурации. Автоматическое переименование связанных тегов и шаблонов не выполняется — проверьте последствия:
-              </p>
-              {pendingRenameConfirm.impact.affectedTemplatesByColumnTag.length > 0 && (
-                <div className="p-2 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200">
-                  <strong>Авто-теги в шаблонах ({pendingRenameConfirm.impact.directTagCandidates.join(', ')}):</strong>{' '}
-                  используются в{' '}
-                  {pendingRenameConfirm.impact.affectedTemplatesByColumnTag
-                    .map((t) => `«${t.name}»`)
-                    .join(', ')}
-                  . После переименования столбца эти плейсхолдеры не будут подставляться автоматически, пока вы не обновите шаблон или не привяжете тег вручную.
-                </div>
-              )}
-              {pendingRenameConfirm.impact.boundTags.length > 0 && (
-                <div className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <strong>Привязанные теги ({pendingRenameConfirm.impact.boundTags.map((t) => t.name).join(', ')}):</strong>{' '}
-                  сохранят привязку по внутреннему ID столбца и продолжат работать со старым именем тега.
-                  {pendingRenameConfirm.impact.affectedTemplatesByBoundTag.length > 0 && (
-                    <span>
-                      {' '}
-                      Используются в шаблонах:{' '}
-                      {pendingRenameConfirm.impact.affectedTemplatesByBoundTag
-                        .map((t) => `«${t.name}»`)
-                        .join(', ')}
-                      .
-                    </span>
-                  )}
-                </div>
-              )}
-              {pendingRenameConfirm.impact.dependentRelationColumns.length > 0 && (
-                <div className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <strong>Связанные столбцы других таблиц:</strong>{' '}
-                  {pendingRenameConfirm.impact.dependentRelationColumns
-                    .map((r) => `«${r.tabName}» → «${r.columnName}»`)
-                    .join(', ')}
-                  . Связь сохранится по ID, но отображаемое название в источнике изменится.
-                </div>
-              )}
-            </div>
-          ) : (
-            ''
-          )
-        }
-        confirmLabel="Переименовать столбец"
-        cancelLabel="Отмена"
-        onConfirm={() => {
+        onCancelCascadeConflict={() => setCascadeConflict(null)}
+        pendingRenameConfirm={pendingRenameConfirm}
+        onConfirmRename={() => {
           if (pendingRenameConfirm && onUpdateColumn) {
             onUpdateColumn(pendingRenameConfirm.columnId, {
               name: pendingRenameConfirm.newName
@@ -3485,115 +2886,44 @@ export const DataGrid: React.FC<DataGridProps> = ({
           setRenamingColVal('');
           setRenameError(null);
         }}
-        onCancel={() => {
+        onCancelRename={() => {
           setPendingRenameConfirm(null);
           setRenamingColId(null);
           setRenamingColVal('');
           setRenameError(null);
         }}
+        viewingCell={viewingCell}
+        copiedFullCell={copiedFullCell}
+        onCopyFullCell={() => {
+          if (!viewingCell) return;
+          navigator.clipboard
+            ?.writeText(viewingCell.value)
+            .then(() => {
+              setCopiedFullCell(true);
+              setTimeout(() => setCopiedFullCell(false), 2000);
+            })
+            .catch(() => undefined);
+        }}
+        onEditViewingCell={(targetRow, targetCol) => beginInlineEdit(targetRow, targetCol)}
+        onCloseViewingCell={() => setViewingCell(null)}
+        editingCell={editingCell}
+        deadlinePopoverAnchor={deadlinePopoverAnchor}
+        onSaveDeadlinePopover={(rowId, colId, nextValue, opts) => {
+          onUpdateCell(rowId, colId, nextValue);
+          setEditingCell(null);
+          setDeadlinePopoverAnchor(null);
+          if (opts?.restoreFocus) {
+            focusGridContainer();
+          }
+        }}
+        onCancelDeadlinePopover={(opts) => {
+          setEditingCell(null);
+          setDeadlinePopoverAnchor(null);
+          if (opts?.restoreFocus) {
+            focusGridContainer();
+          }
+        }}
       />
-
-      {/* FULL CELL CONTENT VIEWER MODAL */}
-      <AppModal
-        isOpen={Boolean(viewingCell)}
-        onClose={() => setViewingCell(null)}
-        size="xl"
-        icon={<Maximize2 className="w-5 h-5" />}
-        iconTone="blue"
-        title={viewingCell ? `Содержимое ячейки: «${viewingCell.colName}»` : ''}
-        subtitle={
-          viewingCell ? (
-            <>
-              Таблица «{currentTab.name}» · Строка №<span className="font-mono tabular-nums">{viewingCell.rowIndex + 1}</span> ·{' '}
-              <span className="font-mono tabular-nums">{viewingCell.value.length}</span> симв.
-            </>
-          ) : undefined
-        }
-        footer={
-          <div className="w-full flex flex-wrap items-center justify-between gap-2">
-            <AppButton
-              variant="secondary"
-              size="sm"
-              icon={copiedFullCell ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              onClick={() => {
-                if (!viewingCell) return;
-                navigator.clipboard?.writeText(viewingCell.value).then(() => {
-                  setCopiedFullCell(true);
-                  setTimeout(() => setCopiedFullCell(false), 2000);
-                }).catch(() => undefined);
-              }}
-            >
-              {copiedFullCell ? 'Скопировано' : 'Скопировать текст'}
-            </AppButton>
-
-            <div className="flex items-center gap-2">
-              {viewingCell &&
-                viewingCell.colType !== 'relation' &&
-                viewingCell.colType !== 'deadline_control' && (
-                <AppButton
-                  variant="secondary"
-                  size="sm"
-                  icon={<Edit2 className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    const targetRow = currentTab.rows.find((r) => r.id === viewingCell.rowId);
-                    const targetCol = currentTab.columns.find((c) => c.id === viewingCell.colId);
-                    setViewingCell(null);
-                    if (targetRow && targetCol) {
-                      beginInlineEdit(targetRow, targetCol);
-                    }
-                  }}
-                >
-                  Редактировать
-                </AppButton>
-              )}
-              <AppButton variant="primary" size="sm" onClick={() => setViewingCell(null)}>
-                Закрыть
-              </AppButton>
-            </div>
-          </div>
-        }
-      >
-        <div className="p-5 overflow-y-auto max-h-[60vh]">
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-xs leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words select-text font-sans">
-            {viewingCell?.value}
-          </div>
-        </div>
-      </AppModal>
-
-      {/* DEADLINE CONTROL POPOVER EDITOR */}
-      {(() => {
-        if (!editingCell) return null;
-        const targetCol = currentTab.columns.find(
-          (c) => c.id === editingCell.colId && c.type === 'deadline_control'
-        );
-        if (!targetCol) return null;
-        const targetRow = currentTab.rows.find((r) => r.id === editingCell.rowId);
-        if (!targetRow) return null;
-
-        return (
-          <DeadlineCellPopover
-            column={targetCol}
-            initialValue={targetRow[targetCol.id]}
-            anchorRect={deadlinePopoverAnchor}
-            holidays={holidays}
-            onSave={(nextValue, opts) => {
-              onUpdateCell(targetRow.id, targetCol.id, nextValue);
-              setEditingCell(null);
-              setDeadlinePopoverAnchor(null);
-              if (opts?.restoreFocus) {
-                focusGridContainer();
-              }
-            }}
-            onCancel={(opts) => {
-              setEditingCell(null);
-              setDeadlinePopoverAnchor(null);
-              if (opts?.restoreFocus) {
-                focusGridContainer();
-              }
-            }}
-          />
-        );
-      })()}
     </div>
   );
 };
