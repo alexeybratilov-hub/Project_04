@@ -1,4 +1,5 @@
 import {
+  AppSettings,
   Column,
   ColumnType,
   DatabaseState,
@@ -987,6 +988,74 @@ export function createSnoozeMapForNotification(
   const nextMap = normalizeSnoozedNotificationKeys(currentMap, validToday);
   nextMap[notificationKey] = addCalendarDays(validToday, 1);
   return nextMap;
+}
+
+export interface SnoozePruneFilter {
+  entityId?: string;
+  tabId?: string;
+  rowIds?: string[];
+  deletedEntityId?: string;
+}
+
+export function pruneSnoozedNotificationKeys(
+  snoozedMap: Record<string, string> | undefined,
+  filter: SnoozePruneFilter
+): Record<string, string> | undefined {
+  if (!snoozedMap) return snoozedMap;
+  const entries = Object.entries(snoozedMap);
+  if (entries.length === 0) return snoozedMap;
+
+  const rowIdSet = filter.rowIds ? new Set(filter.rowIds) : null;
+  let removedAny = false;
+  const next: Record<string, string> = {};
+
+  for (const [key, hideUntil] of entries) {
+    const [kEntityId, kTabId, kRowId] = key.split('::');
+    const matchesEntityDeletion = Boolean(
+      filter.deletedEntityId && kEntityId === filter.deletedEntityId
+    );
+    const matchesTabDeletion = Boolean(
+      filter.entityId &&
+        filter.tabId &&
+        !rowIdSet &&
+        kEntityId === filter.entityId &&
+        kTabId === filter.tabId
+    );
+    const matchesRowDeletion = Boolean(
+      filter.entityId &&
+        filter.tabId &&
+        rowIdSet &&
+        rowIdSet.size > 0 &&
+        kEntityId === filter.entityId &&
+        kTabId === filter.tabId &&
+        rowIdSet.has(kRowId)
+    );
+
+    if (matchesEntityDeletion || matchesTabDeletion || matchesRowDeletion) {
+      removedAny = true;
+    } else {
+      next[key] = hideUntil;
+    }
+  }
+
+  return removedAny ? next : snoozedMap;
+}
+
+export function applyPruneSnoozedNotificationsInSettings(
+  settings: AppSettings,
+  filter: SnoozePruneFilter
+): AppSettings {
+  const prevDeadline = settings.deadlineSettings;
+  if (!prevDeadline?.snoozedNotificationKeys) return settings;
+  const nextMap = pruneSnoozedNotificationKeys(prevDeadline.snoozedNotificationKeys, filter);
+  if (nextMap === prevDeadline.snoozedNotificationKeys) return settings;
+  return {
+    ...settings,
+    deadlineSettings: {
+      ...prevDeadline,
+      snoozedNotificationKeys: nextMap
+    }
+  };
 }
 
 export function resolveSafeRowIdentifier(

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Рабочая папка на диске для веб-версии (без нативного сервера).
  *
  * Использует File System Access API (Chrome/Edge 86+, только secure context:
@@ -500,6 +500,28 @@ export async function listWorkspaceFiles(segments: string[]): Promise<string[]> 
   }
 }
 
+export async function moveWorkspaceFile(
+  fromSegments: string[],
+  toSegments: string[]
+): Promise<{ ok: true; moved: boolean } | { ok: false; error: string }> {
+  const existing = await readBinaryFile(fromSegments);
+  if (!existing) {
+    return { ok: true, moved: false };
+  }
+  const writeRes = await writeBinaryFile(toSegments, existing);
+  if (!writeRes.ok) {
+    return writeRes;
+  }
+  const deleted = await deleteWorkspaceFile(fromSegments);
+  if (!deleted) {
+    return {
+      ok: false,
+      error: `Файл скопирован в ${toSegments.join('/')}, но не удалось удалить исходный ${fromSegments.join('/')}`
+    };
+  }
+  return { ok: true, moved: true };
+}
+
 /** Только для тестов: подменить handle без IndexedDB. */
 export function __setConnectedHandleForTests(handle: FsDirectoryHandle | null): void {
   connectedHandle = handle;
@@ -520,5 +542,6 @@ export const workspaceFolderService = {
   writeBinaryFile,
   readBinaryFile,
   deleteWorkspaceFile,
+  moveWorkspaceFile,
   listWorkspaceFiles
 };

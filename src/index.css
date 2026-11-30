@@ -157,7 +157,8 @@
 /* Уважаем системные настройки: без «стекла» и лишнего движения */
 @media (prefers-reduced-transparency: reduce) {
   .lg-chrome,
-  .lg-card {
+  .lg-card,
+  .lg-bar-blur {
     background-color: var(--lg-surface-strong);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -167,9 +168,15 @@
 /* Ручной режим «облегчённые эффекты» (настройка visualEffects = 'reduced') */
 [data-visual-effects='reduced'] .lg-chrome,
 [data-visual-effects='reduced'] .lg-card,
-[data-visual-effects='reduced'] .lg-backdrop {
+[data-visual-effects='reduced'] .lg-backdrop,
+[data-visual-effects='reduced'] .lg-bar-blur {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+[data-visual-effects='reduced'] .lg-chrome,
+[data-visual-effects='reduced'] .lg-card,
+[data-visual-effects='reduced'] .lg-backdrop {
   background-color: var(--lg-surface-strong);
 }
 

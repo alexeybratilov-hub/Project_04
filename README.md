@@ -34,7 +34,7 @@ pnpm preview      # http://localhost:4173
 
 ```bash
 pnpm lint         # tsc --noEmit (strict)
-pnpm test         # vitest run (319 тестов, 32 файла)
+pnpm test         # vitest run (334 теста, 34 файла; в ограниченной среде: npx vitest run --pool=threads)
 pnpm build        # vite build
 pnpm check        # lint + test + build
 ```
@@ -58,9 +58,11 @@ python build_native_windows.py
 ```
 src/
   App.tsx                 — оболочка: состояние БД, вкладки, сохранение, модалки
-  components/             — UI (DataGrid, DashboardView, EmployeesView,
-                            AuditLogModal, модалки, MenuBar/TabBar/StatusBar, ui/*)
-  services/               — storageService, integrityService, excelService,
+  components/             — UI (DataGrid, RelationCombobox, DashboardView,
+                            EmployeesView, AuditLogModal, модалки,
+                            MenuBar/TabBar/StatusBar, ui/*)
+  services/               — storageService, documentStorageService,
+                            workspaceFolderService, integrityService, excelService,
                             ooxmlWorkbookService, zipExportService,
                             gitReadinessService, documentGenerator,
                             deadlineService, obligationService, localApiClient…
@@ -81,7 +83,7 @@ docs/                     — исследовательские артефак�
 - [`HANDOFF.md`](HANDOFF.md) — статус работ, что проверено, ограничения среды.
 - [`ROADMAP.md`](ROADMAP.md) / [`TASKS.md`](TASKS.md) — план этапов и трекер задач.
 - [`AGENTS.md`](AGENTS.md) — правила работы команды над проектом.
-- [`UX_CONCEPT.md`](UX_CONCEPT.md), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`UI_ACCEPTANCE.md`](UI_ACCEPTANCE.md) — концепция редизайна и критерии приёмки (этапы D-2…D-6 ещё не реализованы).
+- [`UX_CONCEPT.md`](UX_CONCEPT.md), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`UI_ACCEPTANCE.md`](UI_ACCEPTANCE.md) — концепция редизайна и критерии приёмки (этапы D-2–D-5 реализованы в веб-интерфейсе; живая браузерная матрица D-6 — в работе).
 
 ## Интерфейс
 

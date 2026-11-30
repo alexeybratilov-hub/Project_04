@@ -36,7 +36,6 @@ import {
 } from '../services/documentGenerator';
 import {
   arrayBufferToBase64,
-  base64ToArrayBuffer,
   docxTemplateService
 } from '../services/docxTemplateService';
 import {
@@ -46,6 +45,7 @@ import {
   inferDocumentCategory
 } from '../services/generatedDocsService';
 import { localApiClient, sanitizeSafeFilename } from '../services/localApiClient';
+import { documentStorageService } from '../services/documentStorageService';
 import { portablePackageService } from '../services/portablePackageService';
 import { packageFilesAsZip } from '../services/zipExportService';
 import { RecordGeneratedDocPayload } from './LLMStudioModal';
@@ -310,6 +310,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
   const prevOpenRef = useRef(false);
   const isSavingEditorRef = useRef(false);
+  const [isSavingEditor, setIsSavingEditor] = useState(false);
   const docxFileInputRef = useRef<HTMLInputElement | null>(null);
   /* D1: панель (форма редактора ИЛИ каталог тегов) — цель программного скролла
      и перевода фокуса. Живёт одна из двух одновременно, поэтому ref один. */
@@ -329,6 +330,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
     if (!isOpen) {
       isSavingEditorRef.current = false;
+      setIsSavingEditor(false);
       return;
     }
     if (!justOpened) return;
@@ -346,6 +348,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     setShowTagCatalog(false);
     setBatchReport(null);
     isSavingEditorRef.current = false;
+    setIsSavingEditor(false);
 
     const activeTemplates = templates.filter((t) => !t.isArchived);
     const preferred =
@@ -529,29 +532,19 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       if (cached && cached.byteLength > 0) {
         return cached;
       }
-      if (isNative && tpl.storageFileName) {
-        const downloadedBlob = await localApiClient.downloadFileFromBucket(
-          'templates',
-          tpl.storageFileName
-        );
-        if (downloadedBlob && downloadedBlob.size > 0) {
-          const downloadedBuf = await downloadedBlob.arrayBuffer();
-          sessionDocxBuffersRef.current.set(tpl.id, downloadedBuf);
-          return downloadedBuf;
-        }
-      }
-      if (tpl.dataBase64) {
-        const buf = base64ToArrayBuffer(tpl.dataBase64);
-        if (buf.byteLength > 0) {
-          sessionDocxBuffersRef.current.set(tpl.id, buf);
-          return buf;
-        }
+      const loaded = await documentStorageService.readTemplateBuffer(
+        tpl.storageFileName,
+        tpl.dataBase64
+      );
+      if (loaded && loaded.byteLength > 0) {
+        sessionDocxBuffersRef.current.set(tpl.id, loaded);
+        return loaded;
       }
       throw new Error(
         `Не найден исходный файл шаблона «${tpl.sourceFileName || tpl.fileName}». Откройте редактирование и загрузите .docx повторно.`
       );
     },
-    [isNative]
+    []
   );
 
   // Preload active DOCX template binary when selected in preview
@@ -883,12 +876,12 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     storageFileName: string | undefined,
     remainingTemplates: DocumentTemplate[]
   ) => {
-    if (!storageFileName || !isNative) return;
+    if (!storageFileName || !documentStorageService.hasDiskStorage()) return;
     const stillUsed = remainingTemplates.some(
       (t) => t.storageFileName === storageFileName
     );
     if (!stillUsed) {
-      await localApiClient.deleteFileFromBucket('templates', storageFileName);
+      await documentStorageService.deleteTemplateFile(storageFileName);
     }
   };
 
@@ -923,6 +916,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     }
 
     isSavingEditorRef.current = true;
+    setIsSavingEditor(true);
     try {
       const targetTabObj = allTabs.find((t) => t.id === draftTabId) || currentTab;
       const targetId =
@@ -942,12 +936,11 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       if (draftType === 'docx' && draftDocx?.hasNewUpload && draftDocx.buffer) {
         sessionDocxBuffersRef.current.set(targetId, draftDocx.buffer);
 
-        if (isNative) {
+        if (documentStorageService.hasDiskStorage()) {
           const candidateName = sanitizeSafeFilename(
             `${targetId.slice(-6)}_${draftDocx.sourceFileName}`
           );
-          const writeRes = await localApiClient.saveFileToBucket(
-            'templates',
+          const writeRes = await documentStorageService.saveTemplateBuffer(
             candidateName,
             draftDocx.buffer
           );
@@ -960,7 +953,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
             return;
           }
           storageFileName = writeRes.safeName;
-          dataBase64 = undefined;
+          dataBase64 = draftDocx.buffer.byteLength <= 1_500_000 && !isNative
+            ? arrayBufferToBase64(draftDocx.buffer)
+            : undefined;
         } else {
           storageFileName = undefined;
           if (draftDocx.buffer.byteLength <= 1_500_000) {
@@ -968,7 +963,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           } else {
             dataBase64 = undefined;
             showToast(
-              'В веб-предпросмотре файлы >1.5 МБ хранятся только в текущей сессии браузера. В OT-Baza.exe файл сохраняется в ./templates/.',
+              'В веб-предпросмотре файлы >1.5 МБ хранятся только в текущей сессии браузера. В OT-Baza.exe или с рабочей папкой файл сохраняется в ./templates/.',
               'warning'
             );
           }
@@ -1069,6 +1064,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       }
     } finally {
       isSavingEditorRef.current = false;
+      setIsSavingEditor(false);
     }
   };
 
@@ -1558,7 +1554,8 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       <AppModal
         isOpen={isOpen}
         onClose={() => requestGuardedAction(onClose, true)}
-        closeOnEscape={editorMode === 'none' && !pendingDiscardAction}
+        closeDisabled={isSavingEditor}
+        closeOnEscape={editorMode === 'none' && !pendingDiscardAction && !isSavingEditor}
         size="6xl"
         /* 20261129-ot-templates-360: было `h-[90vh]` — фиксированная высота давала
            полосу подложки ~10 % (40 px на 360×400) и не давала диалогу сжаться.
@@ -2267,7 +2264,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                         Сохраняются стили Word, таблицы, колонтитулы, шрифты и форматирование.
                         Используйте теги вида <code className="font-mono">&#123;ФИО&#125;</code>.
                       </p>
-                      {isNative && (
+                      {documentStorageService.hasDiskStorage() && (
                         <p className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
                           Файл сохраняется в портативный каталог <code className="font-mono">./templates/</code>.
                         </p>
@@ -2397,6 +2394,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                   <AppButton
                     variant="secondary"
                     size="md"
+                    disabled={isSavingEditor}
                     onClick={() =>
                       requestGuardedAction(() => {
                         setEditorMode('none');
@@ -2413,10 +2411,11 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                     type="submit"
                     variant="primary"
                     size="md"
-                    disabled={editorMode === 'edit' && !isEditorDirty}
+                    loading={isSavingEditor}
+                    disabled={isSavingEditor || (editorMode === 'edit' && !isEditorDirty)}
                     icon={<Check className="w-4 h-4" />}
                   >
-                    Сохранить шаблон
+                    {isSavingEditor ? 'Сохранение...' : 'Сохранить шаблон'}
                   </AppButton>
                 </div>
               </form>

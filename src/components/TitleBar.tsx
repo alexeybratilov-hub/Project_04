@@ -97,7 +97,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   })();
 
   return (
-    <header className={`h-9 max-lg:h-10 bg-slate-900/85 text-slate-200 select-none flex items-center justify-between gap-2 sm:gap-3 px-3 border-b border-slate-700/60 backdrop-blur-xl text-xs shrink-0 ${Z_INDEX.topbar} relative`}>
+    <header className={`lg-bar-blur h-9 max-lg:h-10 bg-slate-900/95 text-slate-200 select-none flex items-center justify-between gap-2 sm:gap-3 px-3 border-b border-slate-700/70 backdrop-blur-md text-xs shrink-0 ${Z_INDEX.topbar} relative`}>
       {/* На <1024 высота шапки 40 px — под гамбургер 40×40; на ≥1280 остаётся h-9. */}
       {/* Left Zone: Brand + Legal Entity Switcher */}
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">

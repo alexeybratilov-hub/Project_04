@@ -288,7 +288,7 @@ export function evaluateGitReadiness(
     const maxScore = 15;
     const empTab = findTabByModuleOrHint(entityTabs, 'employees', /сотрудник|работник/i, 'tab_employees');
     const activeEmployees = empTab
-      ? empTab.rows.filter((r) => !isEmployeeDismissed(entityEvents, r.id))
+      ? empTab.rows.filter((r) => !isEmployeeDismissed(entityEvents, r.id, r))
       : [];
 
     if (!empTab || activeEmployees.length === 0) {

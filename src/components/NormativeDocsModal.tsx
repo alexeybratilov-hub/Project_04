@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { AttachedDoc, Tab } from '../types/database';
 import { localApiClient, sanitizeSafeFilename } from '../services/localApiClient';
+import { arrayBufferToBase64 } from '../services/docxTemplateService';
+import { base64ToBlob } from '../services/zipExportService';
 import {
   AppButton,
   AppModal,
@@ -35,27 +37,6 @@ interface NormativeDocsModalProps {
   currentTab: Tab;
   normativeDocs: AttachedDoc[];
   onUpdateNormativeDocs: (docs: AttachedDoc[]) => void;
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
-}
-
-function base64ToBlob(base64: string, mime = 'application/octet-stream'): Blob {
-  const binary = atob(base64);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
 }
 
 export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
@@ -189,7 +170,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
       if (isNative && doc.storageFileName) {
         blob = await localApiClient.downloadFileFromBucket('normatives', doc.storageFileName);
       } else if (doc.dataBase64) {
-        blob = base64ToBlob(doc.dataBase64);
+        blob = base64ToBlob(doc.dataBase64, 'application/octet-stream');
       } else if (doc.contentSnippet) {
         blob = new Blob([doc.contentSnippet], { type: 'text/plain;charset=utf-8' });
       }
@@ -252,9 +233,9 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
       }
     >
       {/* Content Body (2-panel workbench) */}
-      <div className="flex-1 overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
         {/* Left: Library */}
-        <div className="md:col-span-5 p-5 overflow-y-auto space-y-4 text-xs">
+        <div className="md:col-span-5 min-h-0 p-5 overflow-y-auto space-y-4 text-xs">
           <label
             data-testid="normative-dropzone"
             data-drag-over={isDragOver ? 'true' : 'false'}
@@ -388,7 +369,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
         </div>
 
         {/* Right: Document Viewer & Download */}
-        <div className="md:col-span-7 flex flex-col bg-slate-50/50 dark:bg-slate-950/40 p-5 overflow-hidden">
+        <div className="md:col-span-7 flex flex-col min-h-0 bg-slate-50/50 dark:bg-slate-950/40 p-5 overflow-hidden">
           {selectedDoc ? (
             <>
               <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
@@ -423,7 +404,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap select-text">
+              <div className="flex-1 min-h-0 overflow-y-auto bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap select-text">
                 {selectedDoc.contentSnippet || 'Содержимое документа готово к скачиванию.'}
               </div>
             </>

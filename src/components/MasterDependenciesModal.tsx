@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Key, Check, Table, ShieldCheck } from 'lucide-react';
 import { Tab } from '../types/database';
-import { AppModal, AppButton, StatusBanner } from './ui';
+import { AppModal, AppButton, ConfirmDialog, StatusBanner } from './ui';
 
 interface MasterDependenciesModalProps {
   isOpen: boolean;
@@ -23,6 +23,8 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
 }) => {
   // targetTabId -> selected masterColumnIds
   const [selectedLinks, setSelectedLinks] = useState<Record<string, string[]>>({});
+  const [initialLinks, setInitialLinks] = useState<Record<string, string[]>>({});
+  const [isConfirmDiscardOpen, setIsConfirmDiscardOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !masterTab) return;
@@ -50,12 +52,35 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
       initial[t.id] = linkedColIds;
     });
 
+    setInitialLinks(initial);
     setSelectedLinks(initial);
+    setIsConfirmDiscardOpen(false);
   }, [isOpen, masterTab, allTabs]);
+
+  const isDirty = useMemo(() => {
+    const keys = new Set([...Object.keys(initialLinks), ...Object.keys(selectedLinks)]);
+    for (const k of keys) {
+      const a = [...(initialLinks[k] || [])].sort();
+      const b = [...(selectedLinks[k] || [])].sort();
+      if (a.length !== b.length) return true;
+      for (let i = 0; i < a.length; i += 1) {
+        if (a[i] !== b[i]) return true;
+      }
+    }
+    return false;
+  }, [initialLinks, selectedLinks]);
 
   if (!masterTab) return null;
 
   const otherTabs = allTabs.filter((t) => t.id !== masterTab.id);
+
+  const requestClose = () => {
+    if (isDirty) {
+      setIsConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  };
 
   const toggleColumnLink = (targetTabId: string, masterColId: string) => {
     setSelectedLinks((prev) => {
@@ -76,10 +101,13 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
   };
 
   return (
+    <>
     <AppModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={requestClose}
       size="4xl"
+      bodyScroll
+      bodyClassName="p-6 space-y-5 text-xs"
       icon={<Key className="w-5 h-5" />}
       iconTone="amber"
       headerClassName="!bg-amber-50/60 dark:!bg-amber-950/30"
@@ -87,7 +115,7 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
       subtitle="Выберите столбцы мастера, которые должны передаваться в другие таблицы в виде зависимых выпадающих списков"
       footer={
         <>
-          <AppButton variant="ghost" size="md" onClick={onClose}>
+          <AppButton variant="ghost" size="md" onClick={requestClose}>
             Отмена
           </AppButton>
           <AppButton variant="primary" size="md" onClick={handleSave}>
@@ -97,7 +125,7 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
         </>
       }
     >
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+      <>
         <StatusBanner
           variant="info"
           icon={<ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />}
@@ -140,7 +168,7 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
                       )}
                     </div>
                     <span
-                      className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
                         activeCount > 0
                           ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
                           : 'bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
@@ -206,7 +234,22 @@ export const MasterDependenciesModal: React.FC<MasterDependenciesModalProps> = (
             })}
           </div>
         )}
-      </div>
+      </>
     </AppModal>
+
+    <ConfirmDialog
+      isOpen={isConfirmDiscardOpen}
+      danger
+      title="Несохранённые изменения связей"
+      description="Настройка зависимостей мастер-таблицы была изменена. Закрыть окно без сохранения?"
+      confirmLabel="Закрыть без сохранения"
+      cancelLabel="Вернуться"
+      onConfirm={() => {
+        setIsConfirmDiscardOpen(false);
+        onClose();
+      }}
+      onCancel={() => setIsConfirmDiscardOpen(false)}
+    />
+    </>
   );
 };

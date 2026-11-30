@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Column, ColumnType, DocumentTemplate, GridRowDensity, Row, Tab, Tag } from '../types/database';
 import { ImportHintCard } from './ImportHintCard';
+import { RelationCombobox } from './RelationCombobox';
 import { AppButton, AppModal, ConfirmDialog, StatusBanner, Z_INDEX } from './ui';
 import {
   DeadlineAnchorRect,
@@ -256,6 +257,22 @@ function isLongCellValue(val: unknown): boolean {
   return s.length > 100 || s.includes('\n');
 }
 
+export function isCellLikelyTruncated(
+  val: unknown,
+  colWidth: number,
+  alwaysWrapped = false
+): boolean {
+  if (isLongCellValue(val)) return true;
+  if (val === undefined || val === null || typeof val === 'object') return false;
+  const str = String(val).trim();
+  if (!str) return false;
+  if (!alwaysWrapped && colWidth < TEXT_WRAP_MIN_WIDTH) {
+    const approxCharsFit = Math.max(12, Math.floor((colWidth - 28) / 7));
+    return str.length > approxCharsFit;
+  }
+  return false;
+}
+
 function formatSafeHref(raw: unknown): string | null {
   const s = String(raw ?? '').trim();
   if (!s) return null;
@@ -370,6 +387,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
   const holidaysSet = useMemo(() => new Set(normalizeHolidaysList(holidays)), [holidays]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [deadlineFilter, setDeadlineFilter] = useState<'all' | 'attention' | 'overdue' | 'due_soon' | 'missing'>('all');
+  const [onlyBrokenRelations, setOnlyBrokenRelations] = useState(false);
   const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(new Set());
   const selectedRowIds = controlledSelectedIds ?? internalSelectedIds;
 
@@ -518,18 +537,20 @@ export const DataGrid: React.FC<DataGridProps> = ({
     setCurrentPage(1);
     setSortColId(null);
     setSearchQuery('');
+    setDeadlineFilter('all');
+    setOnlyBrokenRelations(false);
   }, [currentTab.id]);
 
-  // Reset to page 1 when search filter changes
+  // Reset to page 1 when search/filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery]);
+  }, [searchQuery, deadlineFilter, onlyBrokenRelations]);
 
   // Clear cell range/column selection when filtering or sorting changes row positions
   useEffect(() => {
     setGridSelection(null);
     setCopiedFeedback(null);
-  }, [searchQuery, sortColId, sortDir]);
+  }, [searchQuery, deadlineFilter, onlyBrokenRelations, sortColId, sortDir]);
 
   // End mouse range-selection drag reliably on window mouseup/blur
   useEffect(() => {
@@ -893,7 +914,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
     attemptCommitRenameHeader(col, { fromBlur: true });
   };
 
-  // Precompute Master tab lookup maps for fast relation dropdowns & orphan detection
+  // Precompute Master tab lookup maps for fast relation dropdowns, orphan & duplicate detection
   const masterLookup = useMemo(() => {
     const map = new Map<
       string,
@@ -901,17 +922,20 @@ export const DataGrid: React.FC<DataGridProps> = ({
         tab: Tab;
         uniqueByCol: Map<string, string[]>;
         valueSetByCol: Map<string, Set<string>>;
+        duplicateSetByCol: Map<string, Set<string>>;
       }
     >();
 
     allTabs.forEach((tab) => {
       const uniqueByCol = new Map<string, string[]>();
       const valueSetByCol = new Map<string, Set<string>>();
+      const duplicateSetByCol = new Map<string, Set<string>>();
 
       tab.columns.forEach((col) => {
         const vals: string[] = [];
         const seen = new Set<string>();
         const lowerSet = new Set<string>();
+        const duplicateSet = new Set<string>();
 
         tab.rows.forEach((r) => {
           const raw = r[col.id];
@@ -926,7 +950,11 @@ export const DataGrid: React.FC<DataGridProps> = ({
                 : String(raw ?? '')
           ).trim();
           if (!s) return;
-          lowerSet.add(s.toLowerCase());
+          const lower = s.toLowerCase();
+          if (lowerSet.has(lower)) {
+            duplicateSet.add(lower);
+          }
+          lowerSet.add(lower);
           if (!seen.has(s)) {
             seen.add(s);
             vals.push(s);
@@ -935,9 +963,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
         uniqueByCol.set(col.id, vals);
         valueSetByCol.set(col.id, lowerSet);
+        duplicateSetByCol.set(col.id, duplicateSet);
       });
 
-      map.set(tab.id, { tab, uniqueByCol, valueSetByCol });
+      map.set(tab.id, { tab, uniqueByCol, valueSetByCol, duplicateSetByCol });
     });
 
     return map;
@@ -956,9 +985,58 @@ export const DataGrid: React.FC<DataGridProps> = ({
     return byMaster;
   }, [currentTab.columns]);
 
+  const deadlineCols = useMemo(
+    () => currentTab.columns.filter((c) => c.type === 'deadline_control'),
+    [currentTab.columns]
+  );
+
+  const relationCols = useMemo(
+    () => currentTab.columns.filter((c) => c.type === 'relation' && Boolean(c.relation)),
+    [currentTab.columns]
+  );
+
+  const brokenRelationRowIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (relationCols.length === 0) return ids;
+    currentTab.rows.forEach((row) => {
+      const hasBroken = relationCols.some((col) => {
+        const str = String(row[col.id] ?? '').trim();
+        if (!str || !col.relation) return false;
+        const entry = masterLookup.get(col.relation.masterTabId);
+        if (!entry) return true;
+        const set = entry.valueSetByCol.get(col.relation.masterColumnId);
+        return !set || !set.has(str.toLowerCase());
+      });
+      if (hasBroken) ids.add(row.id);
+    });
+    return ids;
+  }, [currentTab.rows, relationCols, masterLookup]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || deadlineFilter !== 'all' || onlyBrokenRelations;
+
   // Filter and sort rows
   const filteredRows = useMemo(() => {
     let rows = currentTab.rows;
+
+    if (onlyBrokenRelations && relationCols.length > 0) {
+      rows = rows.filter((row) => brokenRelationRowIds.has(row.id));
+    }
+
+    if (deadlineFilter !== 'all' && deadlineCols.length > 0) {
+      rows = rows.filter((row) =>
+        deadlineCols.some((col) => {
+          const ev = evaluateDeadlineCell(row[col.id], col.deadlineConfig, { holidaysSet });
+          if (deadlineFilter === 'attention') {
+            return ev.status === 'overdue' || ev.status === 'due_soon';
+          }
+          if (deadlineFilter === 'overdue') return ev.status === 'overdue';
+          if (deadlineFilter === 'due_soon') return ev.status === 'due_soon';
+          if (deadlineFilter === 'missing') return ev.status === 'missing_data';
+          return true;
+        })
+      );
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
@@ -977,7 +1055,19 @@ export const DataGrid: React.FC<DataGridProps> = ({
     }
 
     return rows;
-  }, [currentTab.rows, currentTab.columns, searchQuery, sortColId, sortDir, holidaysSet]);
+  }, [
+    currentTab.rows,
+    currentTab.columns,
+    searchQuery,
+    deadlineFilter,
+    deadlineCols,
+    onlyBrokenRelations,
+    relationCols.length,
+    brokenRelationRowIds,
+    sortColId,
+    sortDir,
+    holidaysSet
+  ]);
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
@@ -987,6 +1077,21 @@ export const DataGrid: React.FC<DataGridProps> = ({
     () => filteredRows.slice(pageStartIdx, pageStartIdx + pageSize),
     [filteredRows, pageStartIdx, pageSize]
   );
+
+  // Memoize per-cell deadline display evaluation for visible rows to avoid recomputing on hover/selection
+  const deadlineDisplayByCellKey = useMemo(() => {
+    const cache = new Map<string, DeadlineCellDisplayModel>();
+    if (deadlineCols.length === 0 || visibleRows.length === 0) return cache;
+    visibleRows.forEach((row) => {
+      deadlineCols.forEach((col) => {
+        cache.set(
+          `${row.id}::${col.id}`,
+          getDeadlineCellDisplayModel(row[col.id], col, { holidaysSet })
+        );
+      });
+    });
+    return cache;
+  }, [visibleRows, deadlineCols, holidaysSet]);
 
   // Auto-jump to page containing highlightedRowId & scroll into view
   useEffect(() => {
@@ -1415,6 +1520,61 @@ export const DataGrid: React.FC<DataGridProps> = ({
       return;
     }
 
+    const scrollCellIntoView = (rowIdx: number, colIdx: number) => {
+      requestAnimationFrame(() => {
+        const container = gridContainerRef.current;
+        if (!container) return;
+        const cellEl = container.querySelector<HTMLElement>(
+          `td[data-row-index="${rowIdx}"][data-col-index="${colIdx}"]`
+        );
+        cellEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    };
+
+    if (e.key === 'Tab') {
+      if (tag === 'button' || tag === 'a') return;
+      e.preventDefault();
+      const maxRow = filteredRows.length - 1;
+      const maxCol = currentTab.columns.length - 1;
+      const cur =
+        gridSelection.mode === 'column'
+          ? { rowIndex: Math.min(pageStartIdx, maxRow), colIndex: gridSelection.anchorColIndex }
+          : gridSelection.anchor;
+      let nextRow = cur.rowIndex;
+      let nextCol = cur.colIndex + (e.shiftKey ? -1 : 1);
+      if (nextCol > maxCol) {
+        if (nextRow < maxRow) {
+          nextRow += 1;
+          nextCol = 0;
+        } else {
+          nextCol = maxCol;
+        }
+      } else if (nextCol < 0) {
+        if (nextRow > 0) {
+          nextRow -= 1;
+          nextCol = maxCol;
+        } else {
+          nextCol = 0;
+        }
+      }
+      const targetPage = Math.floor(nextRow / pageSize) + 1;
+      if (targetPage !== safePage) {
+        setCurrentPage(targetPage);
+      }
+      setGridSelection({
+        mode: 'cell',
+        anchor: { rowIndex: nextRow, colIndex: nextCol },
+        focus: { rowIndex: nextRow, colIndex: nextCol }
+      });
+      const nextRowObj = filteredRows[nextRow];
+      const nextColObj = currentTab.columns[nextCol];
+      if (nextRowObj && nextColObj) {
+        setAnchorForRowCell(nextRowObj.id, nextColObj);
+      }
+      scrollCellIntoView(nextRow, nextCol);
+      return;
+    }
+
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (tag === 'button' || tag === 'a') return;
       e.preventDefault();
@@ -1461,6 +1621,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
           setAnchorForRowCell(nextRowObj.id, nextColObj);
         }
       }
+      scrollCellIntoView(nextRow, nextCol);
     }
   };
 
@@ -1524,6 +1685,17 @@ export const DataGrid: React.FC<DataGridProps> = ({
     const set = entry.valueSetByCol.get(column.relation.masterColumnId);
     if (!set) return false;
     return set.has(str.toLowerCase());
+  };
+
+  // Detect when a relation key matches >1 master row (ambiguous lookup)
+  const isRelationValueDuplicate = (column: Column, value: any): boolean => {
+    if (column.type !== 'relation' || !column.relation) return false;
+    const str = String(value ?? '').trim().toLowerCase();
+    if (!str) return false;
+    const entry = masterLookup.get(column.relation.masterTabId);
+    if (!entry) return false;
+    const dupSet = entry.duplicateSetByCol.get(column.relation.masterColumnId);
+    return Boolean(dupSet && dupSet.has(str));
   };
 
   // Linked cell change with safe cascade conflict confirmation instead of silent wipe
@@ -1642,11 +1814,19 @@ export const DataGrid: React.FC<DataGridProps> = ({
       : 'py-2 ot-narrow:py-1 ot-narrow:h-[40px]';
   const headerHeightClass = rowDensity === 'compact' ? 'ot-narrow:h-9' : 'ot-narrow:h-10';
 
-  /* SPEC §10.5 / FR-4: ниже 1280 первый содержательный столбец закреплён справа от
-     «#» (34 + 38 = 72 px) и получает минимум 120 px; ниже 768 закрепление снимается —
-     остаются только чекбокс и «#», иначе на 320 px для данных не остаётся места. */
-  const FIRST_CONTENT_COL_STICKY = 'md:max-xl:sticky md:max-xl:left-[72px] md:max-xl:min-w-[120px]';
-  const firstContentHeaderStickyClass = `${FIRST_CONTENT_COL_STICKY} md:max-xl:z-30 md:max-xl:bg-[color:var(--lg-data-subtle)] md:max-xl:hover:bg-slate-200 dark:md:max-xl:hover:bg-slate-700`;
+  /* Закрепление первого содержательного столбца справа от чекбокса и «#» (34 + 38 = 72 px)
+     работает на экранах ≥768 px (включая Windows 1366/1920), если ширина столбца ≤ 320 px,
+     чтобы при горизонтальном скролле ключевой столбец не исчезал. */
+  const firstColWidth = currentTab.columns[0]
+    ? clampColumnWidth(previewWidths[currentTab.columns[0].id] ?? currentTab.columns[0].width)
+    : DEFAULT_COLUMN_WIDTH;
+  const shouldPinFirstContentCol = firstColWidth <= 320 && currentTab.columns.length > 1;
+  const FIRST_CONTENT_COL_STICKY = shouldPinFirstContentCol
+    ? 'md:sticky md:left-[72px] md:min-w-[120px] md:shadow-[2px_0_6px_-4px_rgba(15,23,42,0.14)]'
+    : '';
+  const firstContentHeaderStickyClass = shouldPinFirstContentCol
+    ? `${FIRST_CONTENT_COL_STICKY} md:z-30 md:bg-slate-100 dark:md:bg-slate-800 md:hover:bg-slate-200 dark:md:hover:bg-slate-700`
+    : '';
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[color:var(--lg-data-surface-strong)] overflow-hidden">
@@ -1655,9 +1835,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
       {/* Grid Toolbar */}
       <div className="min-h-10 px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-[color:var(--lg-data-surface-strong)] text-xs">
-        {/* Left: Search */}
-        <div className="flex items-center gap-1.5 flex-1 min-w-[180px] max-w-sm">
-          <div className="relative w-full">
+        {/* Left: Search + Quick Filters */}
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[220px]">
+          <div className="relative w-full max-w-[260px]">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               ref={searchInputRef}
@@ -1668,13 +1848,54 @@ export const DataGrid: React.FC<DataGridProps> = ({
               className="w-full pl-8 pr-2.5 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-hidden focus:border-blue-500 transition-colors"
             />
           </div>
-          {searchQuery && (
+
+          {deadlineCols.length > 0 && (
+            <select
+              aria-label="Фильтр по срокам"
+              value={deadlineFilter}
+              onChange={(e) =>
+                setDeadlineFilter(
+                  e.target.value as 'all' | 'attention' | 'overdue' | 'due_soon' | 'missing'
+                )
+              }
+              className="px-2 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 focus:outline-hidden focus:border-blue-500 cursor-pointer"
+              title="Быстрый фильтр по статусу сроков"
+            >
+              <option value="all">Сроки: все</option>
+              <option value="attention">Требуют внимания</option>
+              <option value="overdue">Только просроченные</option>
+              <option value="due_soon">Скоро срок</option>
+              <option value="missing">Без данных</option>
+            </select>
+          )}
+
+          {brokenRelationRowIds.size > 0 && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0 cursor-pointer"
+              onClick={() => setOnlyBrokenRelations((prev) => !prev)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                onlyBrokenRelations
+                  ? 'bg-amber-600 text-white border-amber-700'
+                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100'
+              }`}
+              title="Показать только строки с ненайденными значениями связей"
             >
-              Сброс
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="tabular-nums">Битые связи · {brokenRelationRowIds.size}</span>
+            </button>
+          )}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setDeadlineFilter('all');
+                setOnlyBrokenRelations(false);
+              }}
+              className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 cursor-pointer px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Сбросить
             </button>
           )}
         </div>
@@ -1976,7 +2197,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                       /* SPEC §10.5: на 768–1279 закреплённый столбец занимает минимум 120 px;
                          `!` нужен, чтобы класс победил инлайновую ширину колонки. */
                       className={
-                        isFirstContentCol && colWidth < 120 ? 'md:max-xl:w-[120px]!' : undefined
+                        shouldPinFirstContentCol && isFirstContentCol && colWidth < 120
+                          ? 'md:w-[120px]!'
+                          : undefined
                       }
                     />
                   );
@@ -2199,7 +2422,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 type="button"
                                 onMouseDown={(e) => e.stopPropagation()}
                                 onClick={(e) => startRenameHeader(column, e)}
-                                className="opacity-0 group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-blue-600 rounded transition-opacity cursor-pointer"
+                                className="opacity-45 group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-blue-600 rounded transition-opacity cursor-pointer"
                                 title="Переименовать столбец"
                                 aria-label={`Переименовать столбец ${column.name}`}
                               >
@@ -2459,13 +2682,15 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
                     /* Фон закреплённого первого содержательного столбца дублирует тон строки,
                        иначе при горизонтальном скролле под ним просвечивают данные (SPEC FR-4). */
-                    const firstContentBodyBgClass = isHighlighted
-                      ? 'md:max-xl:bg-amber-100 dark:md:max-xl:bg-amber-900'
-                      : isSelected
-                        ? 'md:max-xl:bg-blue-50 dark:md:max-xl:bg-blue-950'
-                        : rowIndex % 2 === 0
-                          ? 'md:max-xl:bg-[color:var(--lg-data-surface-strong)]'
-                          : 'md:max-xl:bg-[color:var(--lg-data-subtle)]';
+                    const firstContentBodyBgClass = shouldPinFirstContentCol
+                      ? isHighlighted
+                        ? 'md:bg-amber-100 dark:md:bg-amber-900'
+                        : isSelected
+                          ? 'md:bg-blue-50 dark:md:bg-blue-950'
+                          : rowIndex % 2 === 0
+                            ? 'md:bg-[color:var(--lg-data-surface-strong)]'
+                            : 'md:bg-[color:var(--lg-data-subtle)]'
+                      : '';
 
                     return (
                       <tr
@@ -2521,6 +2746,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
                               ? 'line-clamp-2 whitespace-normal break-words [overflow-wrap:anywhere] flex-1 min-w-0'
                               : 'truncate flex-1 min-w-0';
                           const relationValid = isRelation ? isRelationValueValid(column, value) : true;
+                          const relationDuplicate =
+                            isRelation && relationValid
+                              ? isRelationValueDuplicate(column, value)
+                              : false;
                           const relationOpts = isRelation && isEditing ? getRelationOptions(column, row) : [];
 
                           const cellFlags = getCellPerimeterFlags(selectionBounds, rowIndex, colIndex);
@@ -2567,10 +2796,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
                               className={`overflow-hidden px-2 ${cellPadClass} border-r border-slate-200/60 dark:border-slate-800/80 text-slate-800 dark:text-slate-200 align-top select-none ${
                                 isAnchoredCell && !isEditing ? 'ring-1 ring-inset ring-blue-500/70' : ''
                               } ${cellSelectionBg} ${
-                                colIndex === 0
-                                  ? `${FIRST_CONTENT_COL_STICKY} md:max-xl:z-10 ${firstContentBodyBgClass} ${
+                                colIndex === 0 && shouldPinFirstContentCol
+                                  ? `${FIRST_CONTENT_COL_STICKY} md:z-10 ${firstContentBodyBgClass} ${
                                       cellFlags.selected && !isEditing
-                                        ? 'md:max-xl:bg-blue-100 dark:md:max-xl:bg-blue-900'
+                                        ? 'md:bg-blue-100 dark:md:bg-blue-900'
                                         : ''
                                     }`
                                   : ''
@@ -2578,36 +2807,19 @@ export const DataGrid: React.FC<DataGridProps> = ({
                             >
                               {isRelation ? (
                                 isEditing ? (
-                                  <select
-                                    autoFocus
-                                    value={value ?? ''}
-                                    onChange={(e) => {
-                                      handleRelationCellChange(row, column, e.target.value);
+                                  <RelationCombobox
+                                    value={value !== undefined && value !== null ? String(value) : ''}
+                                    options={relationOpts}
+                                    isInvalidCurrent={!relationValid}
+                                    onSelect={(nextVal) => {
+                                      handleRelationCellChange(row, column, nextVal);
                                       focusGridContainer();
                                     }}
-                                    onBlur={() => setEditingCell(null)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        setEditingCell(null);
-                                        focusGridContainer();
-                                      }
+                                    onCancel={() => {
+                                      setEditingCell(null);
+                                      focusGridContainer();
                                     }}
-                                    className="w-full px-1.5 py-0.5 bg-white dark:bg-slate-800 border border-blue-500 rounded text-[12px] text-slate-900 dark:text-white focus:outline-hidden"
-                                  >
-                                    <option value="">(Выберите из мастера)</option>
-                                    {relationOpts.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                    {value && !relationOpts.includes(String(value)) && (
-                                      <option value={value}>
-                                        {value} (не найдено в мастере)
-                                      </option>
-                                    )}
-                                  </select>
+                                  />
                                 ) : (
                                   <div className="flex items-start gap-1 w-full min-h-[20px]">
                                     <div
@@ -2615,7 +2827,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       title={
                                         !relationValid
                                           ? `Значение «${String(value)}» не найдено в мастере. Двойной клик / F2 / Enter — выбрать актуальное.`
-                                          : 'Клик — выделить ячейку; двойной клик / F2 / Enter — выбрать значение из мастера'
+                                          : relationDuplicate
+                                            ? `В справочнике найдено несколько записей со значением «${String(value)}» — уточните связные поля.`
+                                            : 'Клик — выделить ячейку; двойной клик / F2 / Enter — выбрать значение из мастера'
                                       }
                                     >
                                       <span
@@ -2629,10 +2843,19 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       >
                                         {value ? String(value) : '(выбрать)'}
                                       </span>
+                                      {relationDuplicate && (
+                                        <span
+                                          data-testid="relation-duplicate-badge"
+                                          className="shrink-0 mt-0.5 px-1 py-0 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800 text-[10px] font-semibold"
+                                          title="В мастер-таблице несколько строк с таким значением"
+                                        >
+                                          дубль
+                                        </span>
+                                      )}
                                       <ChevronDown className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
                                     </div>
 
-                                    {isLongCellValue(value) && (
+                                    {isCellLikelyTruncated(value, colWidth, alwaysWrappedColumn) && (
                                       <button
                                         type="button"
                                         data-cell-action="true"
@@ -2676,9 +2899,11 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 )
                               ) : column.type === 'deadline_control' ? (
                                 (() => {
-                                  const model = getDeadlineCellDisplayModel(value, column, {
-                                    holidaysSet
-                                  });
+                                  const model =
+                                    deadlineDisplayByCellKey.get(`${row.id}::${column.id}`) ??
+                                    getDeadlineCellDisplayModel(value, column, {
+                                      holidaysSet
+                                    });
                                   return (
                                     <div
                                       className={`group/cell min-h-[20px] py-0.5 cursor-cell space-y-0.5 ${
@@ -2744,7 +2969,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                                 rowIndex
                                               );
                                             }}
-                                            className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0 relative after:absolute after:-inset-1.5 after:content-[''] text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
+                                            className="opacity-60 group-hover/cell:opacity-100 focus:opacity-100 p-0 relative after:absolute after:-inset-1.5 after:content-[''] text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer transition-opacity"
                                             title="Редактировать фактическую и плановую даты"
                                             aria-label="Редактировать срок"
                                           >
@@ -2950,7 +3175,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                           });
                                           beginInlineEdit(row, column);
                                         }}
-                                        className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded shrink-0 cursor-pointer transition-opacity"
+                                        className="opacity-60 group-hover/cell:opacity-100 focus:opacity-100 p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded shrink-0 cursor-pointer transition-opacity"
                                         title="Редактировать ссылку"
                                         aria-label="Редактировать ссылку"
                                       >
@@ -2984,7 +3209,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                       <span className={cellTextWrapClass}>
                                         {value !== undefined && value !== null && value !== '' ? String(value) : '—'}
                                       </span>
-                                      {isLongCellValue(value) && (
+                                      {isCellLikelyTruncated(value, colWidth, alwaysWrappedColumn) && (
                                         <button
                                           type="button"
                                           data-cell-action="true"
@@ -3043,7 +3268,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-center gap-0.5 opacity-75 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pt-0.5">
+                              <div className="flex items-center justify-center gap-0.5 opacity-85 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pt-0.5">
                                 <button
                                   type="button"
                                   onClick={() => onOpenTemplates([row.id])}

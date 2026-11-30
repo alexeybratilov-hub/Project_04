@@ -7,6 +7,7 @@ import {
   applyDeadlineCompletedTodayInState,
   applyDeadlineNotificationsEnabledInState,
   applyDeadlineSnoozeInState,
+  applyPruneSnoozedNotificationsInSettings,
   applyColumnTypeConversion,
   applyScalarColumnTypeConversion,
   buildDeadlineNotificationKey,
@@ -42,6 +43,7 @@ import {
   previewConversionFromDeadline,
   previewConversionToDeadline,
   previewScalarConversion,
+  pruneSnoozedNotificationKeys,
   resolveDeadlineEventTarget,
   resolveSafeRowIdentifier,
   RF_PRODUCTION_CALENDAR_2026,
@@ -1727,5 +1729,95 @@ describe('T-49: Notification keys, top-10 popover selection, session deduplicati
     // Working day diff across May 2026 holidays skips 2026-05-09 (Sat), 2026-05-10 (Sun), 2026-05-11 (Mon transfer)
     // Fri 2026-05-08 -> Tue 2026-05-12 = 1 working day (Tue) instead of 2
     expect(diffWorkingDays('2026-05-08', '2026-05-12', withBoth)).toBe(1);
+  });
+
+  it('19. prunes snoozedNotificationKeys on deleted rows, tabs, and entities without touching unrelated keys', () => {
+    const kEnt1Tab1Row1 = buildDeadlineNotificationKey({
+      entityId: 'ent_1',
+      tabId: 'tab_a',
+      rowId: 'row_1',
+      columnId: 'col_dl',
+      effectiveNextDate: '2026-05-10',
+      status: 'overdue'
+    });
+    const kEnt1Tab1Row2 = buildDeadlineNotificationKey({
+      entityId: 'ent_1',
+      tabId: 'tab_a',
+      rowId: 'row_2',
+      columnId: 'col_dl',
+      effectiveNextDate: '2026-05-12',
+      status: 'due_soon'
+    });
+    const kEnt1Tab2Row1 = buildDeadlineNotificationKey({
+      entityId: 'ent_1',
+      tabId: 'tab_b',
+      rowId: 'row_1',
+      columnId: 'col_dl',
+      effectiveNextDate: '2026-05-12',
+      status: 'due_soon'
+    });
+    const kEnt2Tab1Row1 = buildDeadlineNotificationKey({
+      entityId: 'ent_2',
+      tabId: 'tab_a',
+      rowId: 'row_1',
+      columnId: 'col_dl',
+      effectiveNextDate: '2026-05-12',
+      status: 'overdue'
+    });
+
+    const initialMap = {
+      [kEnt1Tab1Row1]: '2026-06-01',
+      [kEnt1Tab1Row2]: '2026-06-01',
+      [kEnt1Tab2Row1]: '2026-06-01',
+      [kEnt2Tab1Row1]: '2026-06-01'
+    };
+
+    // Row deletion removes only matching (entityId, tabId, rowIds)
+    const afterRowDelete = pruneSnoozedNotificationKeys(initialMap, {
+      entityId: 'ent_1',
+      tabId: 'tab_a',
+      rowIds: ['row_1']
+    });
+    expect(afterRowDelete).toEqual({
+      [kEnt1Tab1Row2]: '2026-06-01',
+      [kEnt1Tab2Row1]: '2026-06-01',
+      [kEnt2Tab1Row1]: '2026-06-01'
+    });
+
+    // Empty rowIds does not delete anything and preserves reference
+    expect(
+      pruneSnoozedNotificationKeys(initialMap, {
+        entityId: 'ent_1',
+        tabId: 'tab_a',
+        rowIds: []
+      })
+    ).toBe(initialMap);
+
+    // Tab deletion removes all rows in that (entityId, tabId)
+    const afterTabDelete = pruneSnoozedNotificationKeys(initialMap, {
+      entityId: 'ent_1',
+      tabId: 'tab_a'
+    });
+    expect(afterTabDelete).toEqual({
+      [kEnt1Tab2Row1]: '2026-06-01',
+      [kEnt2Tab1Row1]: '2026-06-01'
+    });
+
+    // Entity deletion removes all tabs & rows belonging to deletedEntityId
+    const baseSettings = {
+      ...INITIAL_DATABASE_STATE.settings,
+      deadlineSettings: {
+        holidays: ['2026-05-01'],
+        notificationsEnabled: true,
+        snoozedNotificationKeys: initialMap
+      }
+    };
+    const afterEntityDelete = applyPruneSnoozedNotificationsInSettings(baseSettings, {
+      deletedEntityId: 'ent_1'
+    });
+    expect(afterEntityDelete.deadlineSettings?.snoozedNotificationKeys).toEqual({
+      [kEnt2Tab1Row1]: '2026-06-01'
+    });
+    expect(afterEntityDelete.deadlineSettings?.holidays).toEqual(['2026-05-01']);
   });
 });

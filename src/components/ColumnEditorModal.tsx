@@ -224,8 +224,10 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
   const [hasNonEmptyConversion, setHasNonEmptyConversion] = useState(false);
 
   const [newColName, setNewColName] = useState('');
+  const [newColNameError, setNewColNameError] = useState('');
   const [newColType, setNewColType] = useState<ColumnType>('text');
-  const [newColWidth, setNewColWidth] = useState<number>(180);
+  const [newColWidthInput, setNewColWidthInput] = useState<string>('180');
+  const [widthDrafts, setWidthDrafts] = useState<Record<string, string>>({});
   const [newColOptions, setNewColOptions] = useState('');
   const [newColRelTabId, setNewColRelTabId] = useState('');
   const [newColRelColId, setNewColRelColId] = useState('');
@@ -291,8 +293,10 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
       setConvertingColId(null);
       setConvertErrorMsg('');
       setNewColName('');
+      setNewColNameError('');
       setNewColType('text');
-      setNewColWidth(180);
+      setNewColWidthInput('180');
+      setWidthDrafts({});
       setNewColOptions('');
       setNewColDeadlineDraft(createDeadlineConfigDraft(DEFAULT_DEADLINE_COLUMN_CONFIG));
       setErrorMsg('');
@@ -429,24 +433,30 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
 
   const handleNewColTypeChange = (nextType: ColumnType) => {
     setNewColType(nextType);
-    if (nextType === 'deadline_control' && newColWidth === 180) {
-      setNewColWidth(210);
-    } else if (nextType !== 'deadline_control' && newColWidth === 210) {
-      setNewColWidth(180);
+    const trimmedWidth = newColWidthInput.trim();
+    if (nextType === 'deadline_control' && trimmedWidth === '180') {
+      setNewColWidthInput('210');
+    } else if (nextType !== 'deadline_control' && trimmedWidth === '210') {
+      setNewColWidthInput('180');
     }
   };
 
   const handleAddColumn = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setNewColNameError('');
     const trimmedName = newColName.trim();
     if (!trimmedName) {
-      setErrorMsg('Пожалуйста, введите название столбца.');
+      const msg = 'Пожалуйста, введите название столбца.';
+      setNewColNameError(msg);
+      setErrorMsg(msg);
       return;
     }
 
     if (columns.some((c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase())) {
-      setErrorMsg(`Столбец с названием «${trimmedName}» уже существует в этой таблице.`);
+      const msg = `Столбец с названием «${trimmedName}» уже существует в этой таблице.`;
+      setNewColNameError(msg);
+      setErrorMsg(msg);
       return;
     }
 
@@ -485,7 +495,12 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
       deadlineConfig = validation.config;
     }
 
-    const safeWidth = Math.max(70, Math.min(800, Number(newColWidth) || 180));
+    const parsedWidth = parseInt(newColWidthInput, 10);
+    const safeWidth = Number.isFinite(parsedWidth)
+      ? Math.max(70, Math.min(800, parsedWidth))
+      : newColType === 'deadline_control'
+        ? 210
+        : 180;
 
     const newCol: Column = {
       id: createUniqueId('col'),
@@ -501,7 +516,9 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
     setColumns(updated);
 
     setNewColName('');
+    setNewColNameError('');
     setNewColOptions('');
+    setNewColWidthInput(newColType === 'deadline_control' ? '210' : '180');
     if (newColType === 'deadline_control') {
       setNewColDeadlineDraft(createDeadlineConfigDraft(DEFAULT_DEADLINE_COLUMN_CONFIG));
     }
@@ -549,11 +566,26 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
   };
 
   const handleWidthChange = (colId: string, rawVal: string) => {
+    setWidthDrafts((prev) => ({ ...prev, [colId]: rawVal }));
     const num = parseInt(rawVal, 10);
-    if (isNaN(num)) return;
-    const clamped = Math.max(60, Math.min(800, num));
-    const updated = columns.map((c) => (c.id === colId ? { ...c, width: clamped } : c));
-    setColumns(updated);
+    if (!Number.isNaN(num) && num >= 60 && num <= 800) {
+      setColumns((prev) => prev.map((c) => (c.id === colId ? { ...c, width: num } : c)));
+    }
+  };
+
+  const commitWidthDraft = (colId: string) => {
+    const raw = widthDrafts[colId];
+    if (raw === undefined) return;
+    setWidthDrafts((prev) => {
+      const next = { ...prev };
+      delete next[colId];
+      return next;
+    });
+    const num = parseInt(raw, 10);
+    if (!Number.isNaN(num)) {
+      const clamped = Math.max(60, Math.min(800, num));
+      setColumns((prev) => prev.map((c) => (c.id === colId ? { ...c, width: clamped } : c)));
+    }
   };
 
   const handleMoveColumn = (index: number, direction: 'up' | 'down') => {
@@ -762,7 +794,13 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
       }
     }
 
-    let nextColumns = columns;
+    let nextColumns = columns.map((c) => {
+      const draft = widthDrafts[c.id];
+      if (draft === undefined) return c;
+      const num = parseInt(draft, 10);
+      if (Number.isNaN(num)) return c;
+      return { ...c, width: Math.max(60, Math.min(800, num)) };
+    });
 
     if (editingColId) {
       const trimmed = editingColName.trim();
@@ -831,6 +869,8 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
         closeDisabled={isSaving}
         closeOnEscape={!editingColId && !convertingColId && !isSaving}
         size="4xl"
+        bodyScroll
+        bodyClassName="p-6 space-y-6 text-xs"
         icon={<Columns className="w-5 h-5" />}
         iconTone="blue"
         title={`Настройка столбцов вкладки «${currentTab.name}»`}
@@ -864,7 +904,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
           </div>
         }
       >
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+        <>
           {successMsg && (
             <StatusBanner variant="success" compact>
               {successMsg}
@@ -879,6 +919,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
 
           {/* ADD COLUMN FORM */}
           <form
+            noValidate
             onSubmit={handleAddColumn}
             className="p-5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-4"
           >
@@ -893,12 +934,16 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <FormField label="Название столбца:" required className="sm:col-span-5">
+              <FormField label="Название столбца:" required error={newColNameError} className="sm:col-span-5">
                 <AppInput
                   type="text"
+                  error={Boolean(newColNameError)}
                   placeholder="Например: Медосмотр или Инструктаж"
                   value={newColName}
-                  onChange={(e) => setNewColName(e.target.value)}
+                  onChange={(e) => {
+                    setNewColName(e.target.value);
+                    if (newColNameError) setNewColNameError('');
+                  }}
                 />
               </FormField>
 
@@ -925,8 +970,14 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                   min={60}
                   max={800}
                   step={10}
-                  value={newColWidth}
-                  onChange={(e) => setNewColWidth(parseInt(e.target.value, 10) || 180)}
+                  value={newColWidthInput}
+                  onChange={(e) => setNewColWidthInput(e.target.value)}
+                  onBlur={() => {
+                    const num = parseInt(newColWidthInput, 10);
+                    const fallback = newColType === 'deadline_control' ? 210 : 180;
+                    const clamped = Number.isNaN(num) ? fallback : Math.max(60, Math.min(800, num));
+                    setNewColWidthInput(String(clamped));
+                  }}
                 />
               </FormField>
             </div>
@@ -1241,9 +1292,10 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                               min={60}
                               max={800}
                               step={10}
-                              value={col.width || 180}
+                              value={widthDrafts[col.id] !== undefined ? widthDrafts[col.id] : String(col.width || 180)}
                               onChange={(e) => handleWidthChange(col.id, e.target.value)}
-                              className="w-11 bg-transparent text-right font-mono tabular-nums text-[11px] font-semibold text-slate-700 dark:text-slate-200 outline-hidden"
+                              onBlur={() => commitWidthDraft(col.id)}
+                              className="w-12 bg-transparent text-right font-mono tabular-nums text-[11px] font-semibold text-slate-700 dark:text-slate-200 outline-hidden"
                             />
                             <span className="text-[11px] text-slate-400">px</span>
                           </div>
@@ -1360,7 +1412,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </>
       </AppModal>
 
       {/* Nested Safe Column Type Conversion Modal */}
@@ -1369,6 +1421,8 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
         onClose={() => setConvertingColId(null)}
         layer="nested"
         size="2xl"
+        bodyScroll
+        bodyClassName="p-6 space-y-4 text-xs"
         icon={<RefreshCw className="w-5 h-5" />}
         iconTone="amber"
         title={
@@ -1403,7 +1457,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
         }
       >
         {convertingCol && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          <>
             {convertErrorMsg && (
               <StatusBanner variant="error" compact>
                 {convertErrorMsg}
@@ -1670,7 +1724,7 @@ export const ColumnEditorModal: React.FC<ColumnEditorModalProps> = ({
                 )}
               </div>
             )}
-          </div>
+          </>
         )}
       </AppModal>
 

@@ -6,8 +6,9 @@ import {
 import { GeneratedDocRecord, LegalEntityProfile } from '../types/database';
 import { DOCUMENT_CATEGORIES, formatDateDdMmYyyy } from '../services/generatedDocsService';
 import { localApiClient } from '../services/localApiClient';
+import { documentStorageService } from '../services/documentStorageService';
 import { portablePackageService } from '../services/portablePackageService';
-import { base64ToBlob, packageFilesAsZip } from '../services/zipExportService';
+import { packageFilesAsZip } from '../services/zipExportService';
 import { AppButton, AppInput, AppModal, ConfirmDialog, useToast } from './ui';
 
 interface GeneratedDocsModalProps {
@@ -113,52 +114,34 @@ export const GeneratedDocsModal: React.FC<GeneratedDocsModalProps> = ({
     );
   }, [filteredDocs]);
 
+  const resolveDocBlob = async (doc: GeneratedDocRecord): Promise<Blob | null> => {
+    return await documentStorageService.readDocumentBlob(
+      doc.relativePath,
+      doc.dataBase64,
+      doc.format
+    );
+  };
+
   const handleDownload = async (doc: GeneratedDocRecord) => {
     try {
-      if (localApiClient.isNative()) {
-        const blob = await localApiClient.downloadFileFromBucket('documents', doc.relativePath);
+      const blob = await resolveDocBlob(doc);
+      if (blob) {
         portablePackageService.triggerBlobDownload(blob, doc.fileName);
-        showToast(`Файл «${doc.fileName}» открыт из ./documents/${doc.relativePath}`, 'success');
+        showToast(
+          localApiClient.isNative()
+            ? `Файл «${doc.fileName}» открыт из ./documents/${doc.relativePath}`
+            : `Файл «${doc.fileName}» скачан`,
+          'success'
+        );
         return;
       }
-
-      if (doc.dataBase64) {
-        const bin = atob(doc.dataBase64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          bytes[i] = bin.charCodeAt(i);
-        }
-        const mime =
-          doc.format === 'docx'
-            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-            : 'application/pdf';
-        portablePackageService.triggerBlobDownload(new Blob([bytes], { type: mime }), doc.fileName);
-        showToast(`Файл «${doc.fileName}» скачан`, 'success');
-        return;
-      }
-
-      showToast('Содержимое файла доступно только в папке ./documents/ на ПК (OT-Baza.exe)', 'warning');
+      showToast(
+        'Содержимое файла доступно только в подключённой рабочей папке или в OT-Baza.exe',
+        'warning'
+      );
     } catch (e: any) {
       showToast(e?.message || 'Не удалось скачать документ', 'error');
     }
-  };
-
-  const resolveDocBlob = async (doc: GeneratedDocRecord): Promise<Blob | null> => {
-    if (localApiClient.isNative()) {
-      try {
-        return await localApiClient.downloadFileFromBucket('documents', doc.relativePath);
-      } catch {
-        return null;
-      }
-    }
-    if (doc.dataBase64) {
-      const mime =
-        doc.format === 'docx'
-          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-          : 'application/pdf';
-      return base64ToBlob(doc.dataBase64, mime);
-    }
-    return null;
   };
 
   const selectedActiveDocs = useMemo(

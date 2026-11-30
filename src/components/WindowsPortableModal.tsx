@@ -117,6 +117,8 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       size="3xl"
+      bodyScroll
+      bodyClassName="p-6 space-y-6 text-xs"
       icon={<HardDrive className="w-5 h-5" />}
       iconTone="emerald"
       title="Портативная версия для Windows 10/11 (Portable USB)"
@@ -131,7 +133,7 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
         </AppButton>
       }
     >
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+      <>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
@@ -324,7 +326,7 @@ signtool.exe verify /pa /v OT-Baza.exe
 powershell -Command "Get-FileHash OT-Baza.exe -Algorithm SHA256"`}
           </pre>
         </div>
-      </div>
+      </>
     </AppModal>
   );
 };

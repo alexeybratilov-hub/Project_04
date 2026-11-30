@@ -40,7 +40,7 @@ interface BackupModalProps {
   onClose: () => void;
   databaseState: DatabaseState;
   onRestoreDatabase: (state: DatabaseState) => Promise<SafeRestoreResult>;
-  onResetDatabase: () => void;
+  onResetDatabase: () => Promise<boolean | void> | void;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
@@ -68,6 +68,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [pendingImport, setPendingImport] = useState<DatabaseImportPreview | null>(null);
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   const hasConfiguredApiKey = Boolean(databaseState.llmConfig?.apiKey?.trim());
 
@@ -86,6 +87,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       setIsRestoring(false);
       setIsDecrypting(false);
       setIsConfirmResetOpen(false);
+      setIsResetting(false);
       setIncludeLlmApiKey(false);
       setEncryptBackup(false);
       setExportPassphrase('');
@@ -291,6 +293,8 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         closeOnEscape={!pendingImport && !pendingEncrypted && !isRestoring && !isDecrypting}
         size="2xl"
         heightClass="max-h-[90vh]"
+        bodyScroll
+        bodyClassName="p-6 space-y-4 text-xs"
         icon={<Database className="w-5 h-5" />}
         iconTone="blue"
         title="Резервное копирование и обслуживание базы"
@@ -301,7 +305,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           </AppButton>
         }
       >
-        <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+        <>
           {statusMessage && (
             <StatusBanner variant={statusMessage.isError ? 'error' : 'success'} compact>
               {statusMessage.text}
@@ -653,15 +657,16 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  disabled={isResetting || isRestoring}
                   onClick={() => setIsConfirmResetOpen(true)}
-                  className="text-red-600 dark:text-red-400 hover:underline text-xs font-medium cursor-pointer"
+                  className="text-red-600 dark:text-red-400 hover:underline text-xs font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Сброс к исходному состоянию
+                  {isResetting ? 'Сброс базы...' : 'Сброс к исходному состоянию'}
                 </button>
               </div>
             </>
           )}
-        </div>
+        </>
       </AppModal>
 
       <ConfirmDialog
@@ -669,13 +674,24 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         danger
         title="Сброс базы данных"
         description="Вы уверены, что хотите сбросить базу данных к исходному демонстрационному состоянию? Перед сбросом будет автоматически создана резервная копия текущей базы, а активные таблицы заменятся демо-данными."
-        confirmLabel="Сбросить базу"
+        confirmLabel={isResetting ? 'Выполняется сброс...' : 'Сбросить базу'}
         onConfirm={() => {
-          setIsConfirmResetOpen(false);
-          onResetDatabase();
-          onClose();
+          if (isResetting) return;
+          setIsResetting(true);
+          void Promise.resolve(onResetDatabase())
+            .then((ok) => {
+              setIsConfirmResetOpen(false);
+              if (ok !== false) {
+                onClose();
+              }
+            })
+            .finally(() => {
+              setIsResetting(false);
+            });
         }}
-        onCancel={() => setIsConfirmResetOpen(false)}
+        onCancel={() => {
+          if (!isResetting) setIsConfirmResetOpen(false);
+        }}
       />
     </>
   );

@@ -82,17 +82,20 @@ import {
 } from './services/localApiClient';
 import { createUniqueId, integrityService } from './services/integrityService';
 import { portablePackageService } from './services/portablePackageService';
-import { base64ToBlob, packageFilesAsZip } from './services/zipExportService';
+import { packageFilesAsZip } from './services/zipExportService';
 import {
   applyDeadlineCompletedTodayInState,
   applyDeadlineNotificationsEnabledInState,
   applyDeadlineSnoozeInState,
+  applyPruneSnoozedNotificationsInSettings,
   collectDeadlineEvents,
   DeadlineEventItem,
   evaluateSessionToastNotifications,
   formatIsoToDisplay,
   getTodayIso,
+  normalizeDeadlineCellValue,
   normalizeHolidaysList,
+  parseFlexibleDateToIso,
   resolveDeadlineEventTarget,
   resolveSafeRowIdentifier,
   selectTopPopoverNotifications,
@@ -113,6 +116,7 @@ import {
   workspaceFolderService,
   type WorkspaceStatus
 } from './services/workspaceFolderService';
+import { documentStorageService } from './services/documentStorageService';
 
 export default function App() {
   const { showToast } = useToast();
@@ -899,7 +903,16 @@ export default function App() {
           const hireDateIso = obligationService.getEmployeeHireDate(updatedEmp);
           employeeObligations = obligationService.syncEmployeeObligationsForProfileChange(
             employeeObligations,
-            { employeeRowId: rowId, hireDateIso, context }
+            {
+              employeeRowId: rowId,
+              hireDateIso,
+              context,
+              dismissed: obligationService.isEmployeeDismissed(
+                prev.employeeEvents,
+                updatedEmp.id,
+                updatedEmp
+              )
+            }
           );
         }
       } else if (isStaffingEdit) {
@@ -912,7 +925,16 @@ export default function App() {
             const hireDateIso = obligationService.getEmployeeHireDate(empRow);
             employeeObligations = obligationService.syncEmployeeObligationsForProfileChange(
               employeeObligations,
-              { employeeRowId: empRow.id, hireDateIso, context }
+              {
+                employeeRowId: empRow.id,
+                hireDateIso,
+                context,
+                dismissed: obligationService.isEmployeeDismissed(
+                  prev.employeeEvents,
+                  empRow.id,
+                  empRow
+                )
+              }
             );
           });
         }
@@ -921,6 +943,7 @@ export default function App() {
       const targetTab = prev.tabs.find((t) => t.id === currentTab.id);
       const targetRow = targetTab?.rows.find((r) => r.id === rowId);
       const changes: AuditLogFieldChange[] = [];
+      let syncedCompletedDate: string | undefined;
       if (targetTab && targetRow) {
         Object.keys(patch).forEach((colId) => {
           const oldVal = formatAuditCellValue(targetRow[colId]);
@@ -929,6 +952,27 @@ export default function App() {
             const colName = targetTab.columns.find((c) => c.id === colId)?.name || colId;
             changes.push({ field: colName, oldValue: oldVal, newValue: newVal });
           }
+          const col = targetTab.columns.find((c) => c.id === colId);
+          if (col?.type === 'deadline_control') {
+            const nextActual = parseFlexibleDateToIso(
+              normalizeDeadlineCellValue(patch[colId]).actualDate
+            );
+            const prevActual = parseFlexibleDateToIso(
+              normalizeDeadlineCellValue(targetRow[colId]).actualDate
+            );
+            if (nextActual && nextActual !== prevActual) {
+              syncedCompletedDate = nextActual;
+            }
+          }
+        });
+      }
+      if (syncedCompletedDate) {
+        employeeObligations = obligationService.syncObligationsFromDeadlineCell({
+          obligations: employeeObligations,
+          tabs: cascadedTabs,
+          tabId: currentTab.id,
+          rowId,
+          completedAtIso: syncedCompletedDate
         });
       }
       const rowIdentifier =
@@ -994,9 +1038,10 @@ export default function App() {
   // Insert rows from inline Excel paste at clicked row offset (shifting lower rows down)
   const handleInsertBulkRows = (newRows: Row[], insertIndex?: number) => {
     if (!currentTab || newRows.length === 0) return;
-    updateDbState((prev) => ({
-      ...prev,
-      tabs: prev.tabs.map((t) => {
+    const isEmployeesTarget =
+      currentTab.moduleId === 'employees' || currentTab.id === 'tab_employees';
+    updateDbState((prev) => {
+      const nextTabs = prev.tabs.map((t) => {
         if (t.id !== currentTab.id) return t;
         const idx =
           insertIndex !== undefined
@@ -1005,8 +1050,37 @@ export default function App() {
         const nextRows = [...t.rows];
         nextRows.splice(idx, 0, ...newRows);
         return { ...t, rows: nextRows };
-      })
-    }));
+      });
+
+      let nextObligations = prev.employeeObligations || [];
+      if (isEmployeesTarget) {
+        newRows.forEach((empRow) => {
+          if (obligationService.isEmployeeDismissed(prev.employeeEvents, empRow.id, empRow)) return;
+          const hireDate = obligationService.getEmployeeHireDate(empRow);
+          if (!hireDate) return;
+          const context = obligationService.resolveEmployeeContext(nextTabs, empRow);
+          nextObligations = obligationService.ensureHireObligations(nextObligations, {
+            employeeRowId: empRow.id,
+            hireDateIso: hireDate,
+            context
+          });
+        });
+      }
+
+      return {
+        ...prev,
+        tabs: nextTabs,
+        employeeObligations: nextObligations,
+        auditLog: appendAuditLogEntries(prev.auditLog, [
+          createAuditLogEntry({
+            action: 'import',
+            tabId: currentTab.id,
+            tabName: currentTab.name,
+            summary: `Массовая вставка строк в «${currentTab.name}»: добавлено ${newRows.length}`
+          })
+        ])
+      };
+    });
     showToast(`Вставлено строк из Excel: ${newRows.length}`, 'success');
   };
 
@@ -1052,7 +1126,12 @@ export default function App() {
             rowIdentifier: rowIdentSummary,
             summary: `Удалено записей (${rowIds.length}) из «${targetTab?.name || tabId}»`
           })
-        ])
+        ]),
+        settings: applyPruneSnoozedNotificationsInSettings(prev.settings, {
+          entityId: prev.activeEntityId,
+          tabId,
+          rowIds
+        })
       };
     });
     setSelectedRowIds((prev) => {
@@ -1189,8 +1268,8 @@ export default function App() {
           if (!doc.isArchived) {
             const archived = archiveExistingDocManually(nextGeneratedDocs, doc.id);
             nextGeneratedDocs = archived.nextDocs;
-            if (archived.transition && localApiClient.isNative()) {
-              await localApiClient.moveDocumentInBucket(
+            if (archived.transition && documentStorageService.hasDiskStorage()) {
+              await documentStorageService.moveDocumentBlob(
                 archived.transition.fromPath,
                 archived.transition.toPath
               );
@@ -1199,8 +1278,8 @@ export default function App() {
         }
       } else {
         for (const doc of matchingDocs) {
-          if (localApiClient.isNative()) {
-            await localApiClient.deleteFileFromBucket('documents', doc.relativePath);
+          if (documentStorageService.hasDiskStorage()) {
+            await documentStorageService.deleteDocumentBlob(doc.relativePath);
           }
         }
         const doomedTemplates = (snapshot.templates || []).filter(
@@ -1209,11 +1288,11 @@ export default function App() {
         const remainingTemplates = (snapshot.templates || []).filter((tpl) => tpl.tabId !== tabId);
         for (const tpl of doomedTemplates) {
           if (
-            localApiClient.isNative() &&
+            documentStorageService.hasDiskStorage() &&
             tpl.storageFileName &&
             !remainingTemplates.some((rt) => rt.storageFileName === tpl.storageFileName)
           ) {
-            await localApiClient.deleteFileFromBucket('templates', tpl.storageFileName);
+            await documentStorageService.deleteTemplateFile(tpl.storageFileName);
           }
         }
         nextGeneratedDocs = nextGeneratedDocs.filter((d) => !isGeneratedDocFromTab(d, tabToDel));
@@ -1250,7 +1329,11 @@ export default function App() {
         tabs: cleanedTabs,
         tags: cleanedTags,
         templates: nextTemplates,
-        generatedDocs: nextDocs
+        generatedDocs: nextDocs,
+        settings: applyPruneSnoozedNotificationsInSettings(prev.settings, {
+          entityId: prev.activeEntityId,
+          tabId
+        })
       };
     });
 
@@ -1475,9 +1558,29 @@ export default function App() {
   const handleCommitImportExistingTab = (tabId: string, rows: Record<string, any>[]) => {
     updateDbState((prev) => {
       const targetTab = prev.tabs.find((t) => t.id === tabId);
+      const isEmployeesTarget =
+        targetTab?.moduleId === 'employees' || targetTab?.id === 'tab_employees';
+      const nextTabs = prev.tabs.map((t) =>
+        t.id === tabId ? { ...t, rows: [...t.rows, ...(rows as Row[])] } : t
+      );
+      let nextObligations = prev.employeeObligations || [];
+      if (isEmployeesTarget) {
+        (rows as Row[]).forEach((empRow) => {
+          if (obligationService.isEmployeeDismissed(prev.employeeEvents, empRow.id, empRow)) return;
+          const hireDate = obligationService.getEmployeeHireDate(empRow);
+          if (!hireDate) return;
+          const context = obligationService.resolveEmployeeContext(nextTabs, empRow);
+          nextObligations = obligationService.ensureHireObligations(nextObligations, {
+            employeeRowId: empRow.id,
+            hireDateIso: hireDate,
+            context
+          });
+        });
+      }
       return {
         ...prev,
-        tabs: prev.tabs.map((t) => (t.id === tabId ? { ...t, rows: [...t.rows, ...(rows as Row[])] } : t)),
+        tabs: nextTabs,
+        employeeObligations: nextObligations,
         auditLog: appendAuditLogEntries(prev.auditLog, [
           createAuditLogEntry({
             action: 'import',
@@ -1576,8 +1679,8 @@ export default function App() {
       { persist: false, touchTimestamp: false }
     );
 
-    if (activeTabId !== SYSTEM_DEADLINE_TAB_ID) {
-      setActiveTabId(target.tabs[0]?.id || '');
+    if (activeTabId !== SYSTEM_DEADLINE_TAB_ID && activeTabId !== SYSTEM_DASHBOARD_TAB_ID) {
+      setActiveTabId(target.tabs[0]?.id || SYSTEM_DASHBOARD_TAB_ID);
     }
     clearRowHighlight();
     setPendingDeleteTabId(null);
@@ -1633,8 +1736,37 @@ export default function App() {
 
     updateDbState((prev) => {
       const next = applyDeadlineCompletedTodayInState(prev, event, todayIso).state;
+      let nextObligations = next.employeeObligations || [];
+      let nextEntities = next.entities;
+
+      if (event.entityId === next.activeEntityId) {
+        nextObligations = obligationService.syncObligationsFromDeadlineCell({
+          obligations: nextObligations,
+          tabs: next.tabs,
+          tabId: event.tabId,
+          rowId: event.rowId,
+          completedAtIso: todayIso
+        });
+      } else {
+        nextEntities = (next.entities || []).map((ent) => {
+          if (ent.id !== event.entityId) return ent;
+          return {
+            ...ent,
+            employeeObligations: obligationService.syncObligationsFromDeadlineCell({
+              obligations: ent.employeeObligations || [],
+              tabs: ent.tabs || [],
+              tabId: event.tabId,
+              rowId: event.rowId,
+              completedAtIso: todayIso
+            })
+          };
+        });
+      }
+
       return {
         ...next,
+        employeeObligations: nextObligations,
+        entities: nextEntities,
         auditLog: appendAuditLogEntries(next.auditLog, [
           createAuditLogEntry({
             action: 'update',
@@ -1795,7 +1927,7 @@ export default function App() {
       auditLog: newEntity.auditLog || [],
       llmLogs: newEntity.llmLogs
     }));
-    setActiveTabId(newEntity.tabs[0]?.id || '');
+    setActiveTabId(newEntity.tabs[0]?.id || SYSTEM_DASHBOARD_TAB_ID);
     clearRowHighlight();
     setSelectedRowIds(new Set());
     showToast(`Организация «${profile.shortName}» добавлена.`, 'success');
@@ -1820,11 +1952,14 @@ export default function App() {
       employeeObligations: nextActive.employeeObligations || [],
       employeeEvents: nextActive.employeeEvents || [],
       auditLog: nextActive.auditLog || [],
-      llmLogs: nextActive.llmLogs
+      llmLogs: nextActive.llmLogs,
+      settings: applyPruneSnoozedNotificationsInSettings(prev.settings, {
+        deletedEntityId: entityId
+      })
     }));
 
     if (dbState.activeEntityId === entityId) {
-      setActiveTabId(nextActive.tabs[0]?.id || '');
+      setActiveTabId(nextActive.tabs[0]?.id || SYSTEM_DASHBOARD_TAB_ID);
       setSelectedRowIds(new Set());
     }
     showToast('Юридическое лицо удалено из базы.', 'info');
@@ -1852,9 +1987,9 @@ export default function App() {
         dataBase64
       });
 
-      if (localApiClient.isNative()) {
+      if (documentStorageService.hasDiskStorage()) {
         for (const transition of regResult.archivedTransitions) {
-          const moveRes = await localApiClient.moveDocumentInBucket(
+          const moveRes = await documentStorageService.moveDocumentBlob(
             transition.fromPath,
             transition.toPath
           );
@@ -1884,16 +2019,15 @@ export default function App() {
         );
       }
 
-      // Рабочая папка подключена: дублируем документ на диск (documents/<Категория>/<файл>)
-      if (workspaceFolderService.isConnected()) {
-        const relativeSegments = regResult.newRecord.relativePath.split('/').filter(Boolean);
-        const writeRes = await workspaceFolderService.writeBinaryFile(
-          ['documents', ...relativeSegments],
+      // Рабочая папка подключена (не native HTTP): дублируем документ на диск (documents/<Категория>/<файл>)
+      if (!localApiClient.isNative() && workspaceFolderService.isConnected()) {
+        const writeRes = await documentStorageService.saveDocumentBlob(
+          regResult.newRecord.relativePath,
           payload.blob
         );
         if (!writeRes.ok) {
           showToast(
-            `Документ сформирован, но не сохранён в рабочую папку: ${writeRes.error}`,
+            `Документ сформирован, но не сохранён в рабочую папку: ${writeRes.message || 'ошибка записи'}`,
             'warning'
           );
         }
@@ -1938,8 +2072,8 @@ export default function App() {
     const result = archiveExistingDocManually(latestDbRef.current.generatedDocs || [], docId);
     if (!result.transition) return;
 
-    if (localApiClient.isNative()) {
-      const moveRes = await localApiClient.moveDocumentInBucket(
+    if (documentStorageService.hasDiskStorage()) {
+      const moveRes = await documentStorageService.moveDocumentBlob(
         result.transition.fromPath,
         result.transition.toPath
       );
@@ -1963,10 +2097,10 @@ export default function App() {
     const result = restoreArchivedDocument(latestDbRef.current.generatedDocs || [], docId);
     if (!result.restoreTransition) return;
 
-    if (localApiClient.isNative()) {
+    if (documentStorageService.hasDiskStorage()) {
       const movedDisplaced: Array<{ fromPath: string; toPath: string }> = [];
       for (const transition of result.displacedArchiveTransitions) {
-        const moveRes = await localApiClient.moveDocumentInBucket(
+        const moveRes = await documentStorageService.moveDocumentBlob(
           transition.fromPath,
           transition.toPath
         );
@@ -1980,13 +2114,13 @@ export default function App() {
         movedDisplaced.push({ fromPath: transition.fromPath, toPath: transition.toPath });
       }
 
-      const restoreMoveRes = await localApiClient.moveDocumentInBucket(
+      const restoreMoveRes = await documentStorageService.moveDocumentBlob(
         result.restoreTransition.fromPath,
         result.restoreTransition.toPath
       );
       if (!restoreMoveRes.ok) {
         for (const moved of movedDisplaced) {
-          await localApiClient.moveDocumentInBucket(moved.toPath, moved.fromPath);
+          await documentStorageService.moveDocumentBlob(moved.toPath, moved.fromPath);
         }
         showToast(
           restoreMoveRes.message || 'Не удалось восстановить файл из папки АРХИВ на диске',
@@ -2017,8 +2151,11 @@ export default function App() {
 
   const handleDeleteDoc = async (docId: string) => {
     const target = (latestDbRef.current.generatedDocs || []).find((d) => d.id === docId);
-    if (target && localApiClient.isNative()) {
-      await localApiClient.deleteFileFromBucket('documents', target.relativePath);
+    if (target && documentStorageService.hasDiskStorage()) {
+      const deleted = await documentStorageService.deleteDocumentBlob(target.relativePath);
+      if (!deleted) {
+        showToast('Не удалось удалить файл с диска; запись удалена из реестра.', 'warning');
+      }
     }
     updateDbState((prev) => ({
       ...prev,
@@ -2106,6 +2243,7 @@ export default function App() {
       const tab = prev.tabs.find((item) => item.moduleId === 'employees');
       const row = tab?.rows.find((candidate) => candidate.id === employeeRowId);
       if (!tab || !row) return prev;
+      if (obligationService.isEmployeeDismissed(prev.employeeEvents, row.id, row)) return prev;
       const hireDate = obligationService.getEmployeeHireDate(row);
       if (!hireDate) return prev;
       const context = obligationService.resolveEmployeeContext(prev.tabs, row);
@@ -2150,7 +2288,16 @@ export default function App() {
         const context = obligationService.resolveEmployeeContext(tabs, updatedRow);
         employeeObligations = obligationService.syncEmployeeObligationsForProfileChange(
           employeeObligations,
-          { employeeRowId, hireDateIso: hireDate, context }
+          {
+            employeeRowId,
+            hireDateIso: hireDate,
+            context,
+            dismissed: obligationService.isEmployeeDismissed(
+              prev.employeeEvents,
+              updatedRow.id,
+              updatedRow
+            )
+          }
         );
       }
       const rowIdentifier =
@@ -2186,6 +2333,7 @@ export default function App() {
       if (!tab) return prev;
       let obligations = prev.employeeObligations || [];
       tab.rows.forEach((row) => {
+        if (obligationService.isEmployeeDismissed(prev.employeeEvents, row.id, row)) return;
         const hireDate = obligationService.getEmployeeHireDate(row);
         if (!hireDate) return;
         const context = obligationService.resolveEmployeeContext(prev.tabs, row);
@@ -2249,22 +2397,101 @@ export default function App() {
     employeeRowId: string,
     type: EmployeeEventType,
     dateIso: string,
-    note?: string
+    note?: string,
+    options?: { newPosition?: string; newDepartment?: string }
   ) => {
+    const transferSuffix =
+      type === 'transfer' && (options?.newPosition || options?.newDepartment)
+        ? [options?.newPosition, options?.newDepartment].filter(Boolean).join(' / ')
+        : '';
+    const combinedNote = [note, transferSuffix].filter(Boolean).join(' · ') || undefined;
+
     const event: EmployeeEvent = {
       id: createUniqueId('evt'),
       employeeRowId,
       type,
       date: dateIso,
-      note,
+      note: combinedNote,
       createdAt: new Date().toISOString()
     };
 
     updateDbState((prev) => {
       const employeesTabRef = prev.tabs.find((item) => item.moduleId === 'employees');
       const row = employeesTabRef?.rows.find((candidate) => candidate.id === employeeRowId);
-      if (!row) return prev;
-      const context = obligationService.resolveEmployeeContext(prev.tabs, row);
+      if (!employeesTabRef || !row) return prev;
+
+      let nextTabs = prev.tabs;
+      const changes: AuditLogFieldChange[] = [];
+
+      if (type === 'dismissal') {
+        const hasStatusCol = employeesTabRef.columns.some((c) => c.id === 'emp_status');
+        if (hasStatusCol) {
+          changes.push({
+            field: employeesTabRef.columns.find((c) => c.id === 'emp_status')?.name || 'Статус',
+            oldValue: formatAuditCellValue(row.emp_status),
+            newValue: 'Уволен'
+          });
+          nextTabs = integrityService.applyMasterRowCascade(
+            nextTabs,
+            employeesTabRef.id,
+            employeeRowId,
+            { emp_status: 'Уволен' }
+          ).tabs;
+        } else {
+          nextTabs = nextTabs.map((t) =>
+            t.id === employeesTabRef.id
+              ? {
+                  ...t,
+                  rows: t.rows.map((r) => (r.id === employeeRowId ? { ...r, emp_status: 'Уволен' } : r))
+                }
+              : t
+          );
+        }
+      } else if (type === 'transfer' && (options?.newPosition || options?.newDepartment)) {
+        const posColId =
+          employeesTabRef.columns.find(
+            (c) =>
+              c.id === 'emp_pos' ||
+              c.id === 'emp_position' ||
+              c.relation?.masterColumnId === 'pos_title' ||
+              /должность/i.test(c.name)
+          )?.id || 'emp_pos';
+        const deptColId =
+          employeesTabRef.columns.find(
+            (c) =>
+              c.id === 'emp_dept' ||
+              c.relation?.masterColumnId === 'pos_dept' ||
+              /подразделение/i.test(c.name)
+          )?.id || 'emp_dept';
+
+        const patch: Record<string, any> = {};
+        if (options?.newPosition && String(row[posColId] ?? '') !== options.newPosition) {
+          patch[posColId] = options.newPosition;
+        }
+        if (options?.newDepartment !== undefined && String(row[deptColId] ?? '') !== options.newDepartment) {
+          patch[deptColId] = options.newDepartment;
+        }
+        if (Object.keys(patch).length > 0) {
+          Object.keys(patch).forEach((colId) => {
+            const colName = employeesTabRef.columns.find((c) => c.id === colId)?.name || colId;
+            changes.push({
+              field: colName,
+              oldValue: formatAuditCellValue(row[colId]),
+              newValue: formatAuditCellValue(patch[colId])
+            });
+          });
+          nextTabs = integrityService.applyMasterRowCascade(
+            nextTabs,
+            employeesTabRef.id,
+            employeeRowId,
+            patch
+          ).tabs;
+        }
+      }
+
+      const nextEmployeesTab = nextTabs.find((item) => item.id === employeesTabRef.id);
+      const updatedRow = nextEmployeesTab?.rows.find((candidate) => candidate.id === employeeRowId) || row;
+      const context = obligationService.resolveEmployeeContext(nextTabs, updatedRow);
       let obligations = prev.employeeObligations || [];
       if (type === 'hire') {
         obligations = obligationService.ensureHireObligations(obligations, {
@@ -2274,32 +2501,51 @@ export default function App() {
           event
         });
       } else {
+        if (type === 'transfer') {
+          obligations = obligationService.syncEmployeeObligationsForProfileChange(obligations, {
+            employeeRowId,
+            hireDateIso: obligationService.getEmployeeHireDate(updatedRow),
+            context,
+            dismissed: obligationService.isEmployeeDismissed(prev.employeeEvents, employeeRowId, updatedRow)
+          });
+        }
         obligations = obligationService.ensureEventObligations(obligations, {
           employeeRowId,
           event,
           context
         });
+        if (type === 'dismissal') {
+          obligations = obligationService.skipPendingObligationsForDismissal(
+            obligations,
+            employeeRowId,
+            event.id
+          );
+        }
       }
-      const rowIdentifier = employeesTabRef ? resolveSafeRowIdentifier(row, employeesTabRef) : undefined;
+      const rowIdentifier = resolveSafeRowIdentifier(updatedRow, nextEmployeesTab || employeesTabRef);
       return {
         ...prev,
+        tabs: nextTabs,
         employeeEvents: [...(prev.employeeEvents || []), event],
         employeeObligations: obligations,
         auditLog: appendAuditLogEntries(prev.auditLog, [
           createAuditLogEntry({
             action: 'obligation',
-            tabId: employeesTabRef?.id,
-            tabName: employeesTabRef?.name || 'Сотрудники',
+            tabId: employeesTabRef.id,
+            tabName: employeesTabRef.name || 'Сотрудники',
             rowId: employeeRowId,
             rowIdentifier,
-            summary: `Событие «${EMPLOYEE_EVENT_LABELS[type]}» (${formatIsoToDisplay(dateIso)})`
+            summary: `Событие «${EMPLOYEE_EVENT_LABELS[type]}» (${formatIsoToDisplay(dateIso)})`,
+            changes: changes.length > 0 ? changes : undefined
           })
         ])
       };
     });
 
     showToast(
-      `Событие «${EMPLOYEE_EVENT_LABELS[type]}» зарегистрировано: требования и сроки добавлены`,
+      type === 'dismissal'
+        ? 'Событие «Увольнение» зарегистрировано: статус обновлён, сформированы задачи закрытия'
+        : `Событие «${EMPLOYEE_EVENT_LABELS[type]}» зарегистрировано: требования и сроки добавлены`,
       'success'
     );
   };
@@ -2309,10 +2555,20 @@ export default function App() {
       const target = (prev.employeeObligations || []).find((o) => o.id === obligationId);
       const next = obligationService.completeObligation(
         prev.employeeObligations || [],
-        obligationId
+        obligationId,
+        todayIso
       );
+      const nextTabs = target
+        ? obligationService.syncDeadlineControlFromObligation(
+            prev.tabs,
+            target,
+            'complete',
+            todayIso
+          )
+        : prev.tabs;
       return {
         ...prev,
+        tabs: nextTabs,
         employeeObligations: next,
         auditLog: target
           ? appendAuditLogEntries(prev.auditLog, [
@@ -2334,8 +2590,12 @@ export default function App() {
         prev.employeeObligations || [],
         obligationId
       );
+      const nextTabs = target
+        ? obligationService.syncDeadlineControlFromObligation(prev.tabs, target, 'reopen')
+        : prev.tabs;
       return {
         ...prev,
+        tabs: nextTabs,
         employeeObligations: next,
         auditLog: target
           ? appendAuditLogEntries(prev.auditLog, [
@@ -2408,28 +2668,61 @@ export default function App() {
     const eventDate = obligation.eventId
       ? (state.employeeEvents || []).find((item) => item.id === obligation.eventId)?.date
       : undefined;
-    const resolved = documentGenerator.resolveTemplateTagsDetailed(
-      template.contentTemplate,
-      rowForGeneration,
-      moduleTab,
-      state.tabs,
-      state.tags,
-      activeEntity.profile,
-      {
-        holidays: state.settings.deadlineSettings?.holidays,
-        todayIso,
-        eventDateIso: eventDate || obligation.dueDate
-      }
-    );
-    const resolvedText = resolved.text.replace(
-      /\{Дата_события\}/g,
-      formatIsoToDisplay(eventDate || obligation.dueDate || todayIso)
-    );
     const safeName =
       `${template.name} — ${employeeName}`.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120) || template.name;
-    const fileName = `${safeName}.docx`;
+    let fileName = `${safeName}.docx`;
     const category = template.category || moduleTab.name;
-    const blob = await documentGenerator.generateDocx(template.name, resolvedText);
+    let blob: Blob;
+
+    if (template.templateType === 'docx') {
+      const docxBuffer = await documentStorageService.readTemplateBuffer(
+        template.storageFileName,
+        template.dataBase64
+      );
+      if (!docxBuffer || docxBuffer.byteLength === 0) {
+        const msg = `Не найден исходный .docx файл шаблона «${template.name}»`;
+        if (!options?.silentToast) showToast(msg, 'error');
+        return null;
+      }
+      const rendered = documentGenerator.renderDocxFromBuffer(
+        template,
+        docxBuffer,
+        rowForGeneration,
+        moduleTab,
+        state.tabs,
+        state.tags,
+        activeEntity.profile,
+        {
+          holidays: state.settings.deadlineSettings?.holidays,
+          todayIso,
+          eventDateIso: eventDate || obligation.dueDate
+        }
+      );
+      blob = rendered.blob;
+      if (template.namingPattern && template.namingPattern !== 'Документ_{id}.docx') {
+        fileName = rendered.fileName;
+      }
+    } else {
+      const resolved = documentGenerator.resolveTemplateTagsDetailed(
+        template.contentTemplate,
+        rowForGeneration,
+        moduleTab,
+        state.tabs,
+        state.tags,
+        activeEntity.profile,
+        {
+          holidays: state.settings.deadlineSettings?.holidays,
+          todayIso,
+          eventDateIso: eventDate || obligation.dueDate
+        }
+      );
+      const resolvedText = resolved.text.replace(
+        /\{Дата_события\}/g,
+        formatIsoToDisplay(eventDate || obligation.dueDate || todayIso)
+      );
+      blob = await documentGenerator.generateDocx(template.name, resolvedText);
+    }
+
     const docId = await handleRecordGeneratedDoc({
       title: template.name,
       fileName,
@@ -2445,7 +2738,11 @@ export default function App() {
     updateDbState((prev) => {
       const tabs = createdRow
         ? prev.tabs.map((tab) =>
-            tab.id === moduleTab.id ? { ...tab, rows: [createdRow as any, ...tab.rows] } : tab
+            tab.id === moduleTab.id
+              ? tab.rows.some((r) => r.id === createdRow!.id)
+                ? tab
+                : { ...tab, rows: [createdRow as any, ...tab.rows] }
+              : tab
           )
         : prev.tabs;
       const employeeObligations = (prev.employeeObligations || []).map((item) =>
@@ -2462,7 +2759,11 @@ export default function App() {
   };
 
   const handleGenerateObligationDocument = async (obligationId: string) => {
-    await generateObligationDocArtifact(obligationId);
+    try {
+      await generateObligationDocArtifact(obligationId);
+    } catch (error: any) {
+      showToast(error?.message || 'Не удалось сформировать документ', 'error');
+    }
   };
 
   const handleGenerateEmployeePackage = async (employeeRowId: string) => {
@@ -2474,7 +2775,7 @@ export default function App() {
           item.employeeRowId === employeeRowId && item.kind === 'document' && item.status !== 'done'
       );
       for (const item of pending) {
-        await handleGenerateObligationDocument(item.id);
+        await generateObligationDocArtifact(item.id);
       }
       if (pending.length === 0) {
         showToast('Все документы пакета уже сформированы', 'info');
@@ -2508,20 +2809,11 @@ export default function App() {
           ? (latestDbRef.current.generatedDocs || []).find((d) => d.id === item.generatedDocId)
           : undefined;
         if (existingDoc) {
-          let blob: Blob | null = null;
-          if (localApiClient.isNative()) {
-            try {
-              blob = await localApiClient.downloadFileFromBucket('documents', existingDoc.relativePath);
-            } catch {
-              blob = null;
-            }
-          } else if (existingDoc.dataBase64) {
-            const mime =
-              existingDoc.format === 'docx'
-                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                : 'application/pdf';
-            blob = base64ToBlob(existingDoc.dataBase64, mime);
-          }
+          const blob = await documentStorageService.readDocumentBlob(
+            existingDoc.relativePath,
+            existingDoc.dataBase64,
+            existingDoc.format
+          );
           if (blob) {
             entries.push({ name: existingDoc.relativePath || existingDoc.fileName, data: blob });
             continue;
@@ -2901,6 +3193,7 @@ export default function App() {
           }
           onOpenModules={() => setIsModulesOpen(true)}
           onOpenEmployeeCard={(rowId) => setEmployeeCardRowId(rowId)}
+          onJumpToEvent={handleJumpToDeadlineEvent}
           onSelectTab={(tabId) => setActiveTabId(tabId)}
           onSelectEntity={handleSelectEntity}
           onOpenDeadlineControl={() => setActiveTabId(SYSTEM_DEADLINE_TAB_ID)}
@@ -3390,8 +3683,10 @@ export default function App() {
             setSaveErrorMessage(null);
             const backupNote = backupFileName ? ` (бэкап: ${backupFileName})` : '';
             showToast(`База данных сброшена к исходному состоянию${backupNote}.`, 'info');
+            return true;
           } else {
             showToast(saveResult.message || 'Не удалось сбросить файл базы', 'error');
+            return false;
           }
         }}
       />

@@ -307,12 +307,14 @@ export const LegalEntityModal: React.FC<LegalEntityModalProps> = ({
             </div>
           </div>
         }
+        bodyScroll
+        bodyClassName="p-6"
       >
         <form
           id={formId}
           noValidate
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto p-6 space-y-5 text-xs"
+          className="space-y-5 text-xs"
         >
           {errorMsg && (
             <StatusBanner variant="error" compact>

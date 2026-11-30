@@ -13,12 +13,16 @@ import {
   detectControlViolations,
   ensureEventObligations,
   ensureHireObligations,
+  isEmployeeDismissed,
   removeEventsForEmployees,
   removeObligationsForEmployees,
   resolveEmployeeContext,
   rescheduleObligationsForHireDate,
+  skipPendingObligationsForDismissal,
   summarizeObligations,
-  syncEmployeeObligationsForProfileChange
+  syncDeadlineControlFromObligation,
+  syncEmployeeObligationsForProfileChange,
+  syncObligationsFromDeadlineCell
 } from '../obligationService';
 import { createIsolatedEmptyEntity } from '../storageService';
 import { DatabaseState, Row, Tab } from '../../types/database';
@@ -408,5 +412,163 @@ describe('Матрица требований: должность и класс 
     expect(sizRow.siz_norm).toBe(1);
     expect(sizRow.siz_wear_months).toBe(12);
     expect(sizRow.siz_next_date).toBe('2027-02-01');
+  });
+});
+
+describe('P0: увольнение, контрольные точки и двусторонняя синхронизация сроков', () => {
+  it('skipPendingObligationsForDismissal переводит старые pending в skipped, но сохраняет пакет самого увольнения', () => {
+    const hire = ensureHireObligations([], {
+      employeeRowId: 'row_emp_dismiss',
+      hireDateIso: '2026-01-10'
+    });
+    const withDismissal = ensureEventObligations(hire, {
+      employeeRowId: 'row_emp_dismiss',
+      event: {
+        id: 'evt_dismiss_1',
+        employeeRowId: 'row_emp_dismiss',
+        type: 'dismissal',
+        date: '2026-05-01',
+        createdAt: '2026-05-01T00:00:00.000Z'
+      }
+    });
+
+    const skipped = skipPendingObligationsForDismissal(
+      withDismissal,
+      'row_emp_dismiss',
+      'evt_dismiss_1'
+    );
+
+    const oldHireItems = skipped.filter((o) => !o.eventId);
+    expect(oldHireItems.every((o) => o.status === 'skipped')).toBe(true);
+    const dismissalItems = skipped.filter((o) => o.eventId === 'evt_dismiss_1');
+    expect(dismissalItems).toHaveLength(3);
+    expect(dismissalItems.every((o) => o.status === 'pending')).toBe(true);
+  });
+
+  it('isEmployeeDismissed распознаёт статус emp_status="Уволен", а detectControlViolations исключает уволенных', () => {
+    const obligations = ensureHireObligations([], {
+      employeeRowId: 'row_emp_fired',
+      hireDateIso: '2026-01-01'
+    });
+    const firedRow = employeeRow({ id: 'row_emp_fired', emp_status: 'Уволен' });
+    expect(isEmployeeDismissed([], 'row_emp_fired', firedRow)).toBe(true);
+
+    const violationsByStatus = detectControlViolations(
+      obligations,
+      [{ row: firedRow, tab: undefined }],
+      '2026-02-20'
+    );
+    expect(violationsByStatus).toHaveLength(0);
+
+    const activeRow = employeeRow({ id: 'row_emp_fired', emp_status: 'Работает' });
+    const violationsByEvent = detectControlViolations(
+      obligations,
+      [{ row: activeRow, tab: undefined }],
+      '2026-02-20',
+      {
+        events: [
+          {
+            id: 'evt_d',
+            employeeRowId: 'row_emp_fired',
+            type: 'dismissal',
+            date: '2026-02-01',
+            createdAt: ''
+          }
+        ]
+      }
+    );
+    expect(violationsByEvent).toHaveLength(0);
+  });
+
+  it('syncDeadlineControlFromObligation и syncObligationsFromDeadlineCell синхронизируют статус в обе стороны', () => {
+    const state = baseState();
+    const baseMedTab = state.tabs.find((t) => t.moduleId === 'medical') as Tab;
+    const deadlineColId = 'med_deadline_ctrl';
+    const medTab: Tab = {
+      ...baseMedTab,
+      columns: [
+        ...baseMedTab.columns,
+        {
+          id: deadlineColId,
+          name: 'Контроль срока МО',
+          type: 'deadline_control',
+          deadlineConfig: {
+            periodicityValue: 365,
+            periodicityUnit: 'days',
+            warningValue: 14,
+            warningDayType: 'calendar'
+          }
+        }
+      ]
+    };
+    const deadlineCol = medTab.columns.find((c) => c.id === deadlineColId)!;
+
+    const linkedRow: Row = {
+      id: 'row_med_sync_1',
+      med_worker: 'Иванов Иван Иванович',
+      [deadlineCol.id]: {
+        actualDate: '2026-01-10',
+        manualNextDate: '2027-01-10'
+      }
+    };
+    const tabsWithMed: Tab[] = state.tabs.map((t) =>
+      t.id === medTab.id ? { ...medTab, rows: [linkedRow] } : t
+    );
+
+    const obligations = ensureHireObligations([], {
+      employeeRowId: 'row_test_1',
+      hireDateIso: '2026-01-10'
+    }).map((o) =>
+      o.moduleId === 'medical' && o.requirementId === 'med_referral'
+        ? { ...o, linkedRowId: 'row_med_sync_1' }
+        : o
+    );
+    const medObl = obligations.find((o) => o.requirementId === 'med_referral')!;
+
+    const tabsCompleted = syncDeadlineControlFromObligation(
+      tabsWithMed,
+      medObl,
+      'complete',
+      '2026-03-15'
+    );
+    const updatedMedRow = tabsCompleted
+      .find((t) => t.id === medTab.id)!
+      .rows.find((r) => r.id === 'row_med_sync_1')!;
+    expect((updatedMedRow[deadlineCol!.id] as any).actualDate).toBe('2026-03-15');
+
+    const tabsReopened = syncDeadlineControlFromObligation(
+      tabsCompleted,
+      { ...medObl, completedAt: '2026-03-15' },
+      'reopen'
+    );
+    const reopenedMedRow = tabsReopened
+      .find((t) => t.id === medTab.id)!
+      .rows.find((r) => r.id === 'row_med_sync_1')!;
+    expect((reopenedMedRow[deadlineCol!.id] as any).actualDate).toBeUndefined();
+
+    // Обратная синхронизация: из таблицы deadline_control (без linkedRowId, через связь ФИО работника)
+    const empTab = employeesTab(state);
+    const tabsWithEmpAndMed = tabsWithMed.map((t) =>
+      t.id === empTab.id ? { ...t, rows: [employeeRow({ id: 'row_test_1' })] } : t
+    );
+    const unlinkedObls = obligations.map((o) =>
+      o.id === medObl.id ? { ...o, linkedRowId: undefined } : o
+    );
+    const syncedBack = syncObligationsFromDeadlineCell({
+      obligations: unlinkedObls,
+      tabs: tabsWithEmpAndMed,
+      tabId: medTab.id,
+      rowId: 'row_med_sync_1',
+      completedAtIso: '2026-04-20'
+    });
+    const completedMedObl = syncedBack.find((o) => o.id === medObl.id)!;
+    expect(completedMedObl.status).toBe('done');
+    expect(completedMedObl.completedAt).toBe('2026-04-20');
+    expect(completedMedObl.linkedRowId).toBe('row_med_sync_1');
+    // Должно создаться ровно одно следующее периодическое обязательство
+    const nextMedObl = syncedBack.find(
+      (o) => o.requirementId === 'med_referral' && o.id !== medObl.id
+    );
+    expect(nextMedObl?.status).toBe('pending');
   });
 });

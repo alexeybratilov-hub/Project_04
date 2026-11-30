@@ -61,6 +61,7 @@ interface DashboardViewProps {
   onOpenEmployees: () => void;
   onOpenModules: () => void;
   onOpenEmployeeCard: (rowId: string) => void;
+  onJumpToEvent?: (event: DeadlineEventItem) => void;
   onOpenRelationsAudit?: () => void;
   onOpenEditEntity?: () => void;
   onOpenNormativeDocs?: () => void;
@@ -153,6 +154,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenEmployees,
   onOpenModules,
   onOpenEmployeeCard,
+  onJumpToEvent,
   onOpenRelationsAudit,
   onOpenEditEntity,
   onOpenNormativeDocs
@@ -211,7 +213,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalRows = useMemo(() => countRows(state.tabs), [state.tabs]);
 
   const activeEmployees = useMemo(
-    () => (employeesTab ? employeesTab.rows.filter((row) => !isEmployeeDismissed(employeeEvents, row.id)) : []),
+    () =>
+      employeesTab
+        ? employeesTab.rows.filter((row) => !isEmployeeDismissed(employeeEvents, row.id, row))
+        : [],
     [employeesTab, employeeEvents]
   );
 
@@ -352,12 +357,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full bg-white/70 dark:bg-slate-900/60 border border-white/70 dark:border-slate-700/60 px-3 py-1.5 text-[11px] font-medium backdrop-blur ${storageChip.tone}`}
+              className={`inline-flex items-center gap-1.5 rounded-md bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/60 px-2.5 py-1 text-[11px] font-medium ${storageChip.tone}`}
             >
               {storageChip.icon}
               {storageChip.label}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 dark:bg-slate-900/60 border border-white/70 dark:border-slate-700/60 px-3 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 backdrop-blur">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/60 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
               <ShieldCheck className="w-3.5 h-3.5" />
               Сохранено: {formatSavedTime(state.lastSaved)}
             </span>
@@ -461,7 +466,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span>Готовность к проверке ГИТ</span>
                       </h3>
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                           gitReadiness.level === 'high'
                             ? 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                             : gitReadiness.level === 'medium'
@@ -629,7 +634,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               {event.rowIdentifier}
                             </span>
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}
+                              className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}
                             >
                               {tone.label}
                             </span>
@@ -647,8 +652,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={onOpenDeadlineControl}
-                            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                            onClick={() => (onJumpToEvent ? onJumpToEvent(event) : onOpenDeadlineControl())}
+                            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                           >
                             Перейти
                           </button>
@@ -804,23 +809,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </CardTitle>
 
               <div className="mb-3 flex flex-wrap gap-2 text-[11px]">
-                <span className="rounded-full bg-white/70 dark:bg-slate-900/60 border border-white/70 dark:border-slate-700/50 px-2.5 py-1 text-slate-600 dark:text-slate-300">
+                <span className="rounded-md bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-700/50 px-2.5 py-1 text-slate-600 dark:text-slate-300">
                   сотрудников: <strong className="tabular-nums">{packageStats.total}</strong>
                 </span>
                 <span
-                  className={`rounded-full px-2.5 py-1 border ${
+                  className={`rounded-md px-2.5 py-1 border ${
                     packageStats.withoutPackage > 0
                       ? 'bg-amber-100/80 text-amber-800 border-amber-200/70 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900/50'
-                      : 'bg-white/70 text-slate-600 border-white/70 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-700/50'
+                      : 'bg-white/75 text-slate-600 border-slate-200/80 dark:bg-slate-900/65 dark:text-slate-300 dark:border-slate-700/50'
                   }`}
                 >
                   без пакета: <strong className="tabular-nums">{packageStats.withoutPackage}</strong>
                 </span>
                 <span
-                  className={`rounded-full px-2.5 py-1 border ${
+                  className={`rounded-md px-2.5 py-1 border ${
                     packageStats.overdue > 0
                       ? 'bg-rose-100/80 text-rose-700 border-rose-200/70 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-900/50'
-                      : 'bg-white/70 text-slate-600 border-white/70 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-700/50'
+                      : 'bg-white/75 text-slate-600 border-slate-200/80 dark:bg-slate-900/65 dark:text-slate-300 dark:border-slate-700/50'
                   }`}
                 >
                   с просрочкой: <strong className="tabular-nums">{packageStats.overdue}</strong>
@@ -866,11 +871,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         </span>
                         {item.overdue > 0 ? (
-                          <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                          <span className="shrink-0 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                             просрочено {item.overdue}
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <span className="shrink-0 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                             нет пакета
                           </span>
                         )}
@@ -918,6 +923,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onClose={() => setIsReadinessModalOpen(false)}
         size="3xl"
         heightClass="max-h-[90vh]"
+        bodyScroll
+        bodyClassName="p-5 space-y-4 text-xs"
         icon={<ClipboardCheck className="w-5 h-5" />}
         iconTone={gitReadiness.level === 'high' ? 'emerald' : gitReadiness.level === 'medium' ? 'amber' : 'red'}
         title={`Готовность к проверке ГИТ — ${gitReadiness.scorePercent}%`}
@@ -959,7 +966,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         }
       >
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <>
           <StatusBanner
             variant={gitReadiness.level === 'high' ? 'success' : gitReadiness.level === 'medium' ? 'warning' : 'error'}
             compact
@@ -1016,7 +1023,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </>
       </AppModal>
     </div>
   );

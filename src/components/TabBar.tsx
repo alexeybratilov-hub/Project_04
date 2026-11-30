@@ -539,7 +539,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative z-30 bg-white/40 dark:bg-slate-900/55 backdrop-blur-xl border-b border-white/60 dark:border-slate-700/60 select-none flex flex-col shrink-0 transition-[height] duration-75 ${
+      className={`lg-bar-blur relative z-30 bg-white/75 dark:bg-slate-900/75 backdrop-blur-md border-b border-white/70 dark:border-slate-700/60 select-none flex flex-col shrink-0 transition-[height] duration-75 ${
         isSingleRow
           ? ''
           : isCustomMultiHeight
@@ -654,7 +654,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   />
                   <span className="truncate min-w-0">Контроль сроков</span>
                   <span
-                    className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-full font-mono font-semibold ${
+                    className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md font-mono font-semibold ${
                       hasOverdue
                         ? isSystemActive
                           ? 'bg-red-500 text-white'
@@ -775,7 +775,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               )}
 
               {/* Rows count badge */}
-              <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-full font-mono ${
+              <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md font-mono ${
                 isActive 
                   ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-semibold' 
                   : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'

@@ -65,7 +65,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         : databaseDirectory;
 
   return (
-    <footer className="grid h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 text-[11px] select-none border-t border-slate-700/60 backdrop-blur-xl shrink-0 z-20 bg-[color:var(--lg-statusbar-bg)] text-[color:var(--lg-statusbar-text)]">
+    <footer className="lg-bar-blur grid h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 text-[11px] select-none border-t border-slate-700/70 backdrop-blur-md shrink-0 z-20 bg-[color:var(--lg-statusbar-bg)] text-[color:var(--lg-statusbar-text)]">
       {/* Left: active entity + active tab metrics */}
       <div className="flex min-w-0 items-center gap-2.5">
         {entityName && (

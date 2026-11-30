@@ -12,7 +12,12 @@ import {
   parsePpeSummaryItem,
   resolveOccupationNormByTitle
 } from '../data/occupationNorms';
-import { getTodayIso, parseFlexibleDateToIso } from './deadlineService';
+import {
+  applyActualDateUpdate,
+  getTodayIso,
+  normalizeDeadlineCellValue,
+  parseFlexibleDateToIso
+} from './deadlineService';
 
 export type { EmployeeContext };
 
@@ -405,6 +410,22 @@ export function rescheduleObligationsForHireDate(
   });
 }
 
+export function skipPendingObligationsForDismissal(
+  existing: EmployeeObligation[],
+  employeeRowId: string,
+  dismissalEventId?: string
+): EmployeeObligation[] {
+  let changed = false;
+  const next = existing.map((item) => {
+    if (item.employeeRowId !== employeeRowId || item.status !== 'pending') return item;
+    if (dismissalEventId && item.eventId === dismissalEventId) return item;
+    if (!dismissalEventId && item.eventType === 'dismissal') return item;
+    changed = true;
+    return { ...item, status: 'skipped' as ObligationStatus };
+  });
+  return changed ? next : existing;
+}
+
 /**
  * Синхронизирует обязательства работника при изменении должности, класса СОУТ или даты приёма:
  * добавляет новые применимые правила, убирает невыполненные условные задачи без документов,
@@ -416,6 +437,7 @@ export function syncEmployeeObligationsForProfileChange(
     employeeRowId: string;
     hireDateIso?: string;
     context?: EmployeeContext;
+    dismissed?: boolean;
   }
 ): EmployeeObligation[] {
   const context = params.context || {};
@@ -437,7 +459,7 @@ export function syncEmployeeObligationsForProfileChange(
       : item;
   });
 
-  if (params.hireDateIso) {
+  if (params.hireDateIso && !params.dismissed) {
     next = ensureHireObligations(next, {
       employeeRowId: params.employeeRowId,
       hireDateIso: params.hireDateIso,
@@ -597,9 +619,12 @@ export function getLatestEvent(
 
 export function isEmployeeDismissed(
   events: EmployeeEvent[] | undefined,
-  employeeRowId: string
+  employeeRowId: string,
+  employeeRow?: Row
 ): boolean {
-  return Boolean(getLatestEvent(events, employeeRowId, 'dismissal'));
+  if (getLatestEvent(events, employeeRowId, 'dismissal')) return true;
+  const status = String(employeeRow?.emp_status ?? '').trim().toLowerCase();
+  return status === 'уволен';
 }
 
 export function getEmployeeEvents(
@@ -712,18 +737,168 @@ export function buildLinkedRow(
 }
 
 /**
+ * Синхронизирует ячейки `deadline_control` при отметке/возобновлении обязательства работника.
+ */
+export function syncDeadlineControlFromObligation(
+  tabs: Tab[],
+  obligation: EmployeeObligation,
+  action: 'complete' | 'reopen',
+  completedAtIso?: string
+): Tab[] {
+  if (!obligation.linkedRowId) return tabs;
+
+  const targetTab =
+    tabs.find(
+      (tab) =>
+        tab.moduleId === obligation.moduleId &&
+        tab.moduleId !== 'employees' &&
+        tab.id !== 'tab_employees' &&
+        tab.rows.some((r) => r.id === obligation.linkedRowId)
+    ) ||
+    tabs.find(
+      (tab) =>
+        tab.moduleId !== 'employees' &&
+        tab.id !== 'tab_employees' &&
+        tab.rows.some((r) => r.id === obligation.linkedRowId)
+    );
+
+  if (!targetTab) return tabs;
+  const deadlineCols = targetTab.columns.filter((col) => col.type === 'deadline_control');
+  if (deadlineCols.length === 0) return tabs;
+
+  const validDate =
+    action === 'complete'
+      ? parseFlexibleDateToIso(completedAtIso || getTodayIso()) || getTodayIso()
+      : undefined;
+
+  let changed = false;
+  const nextTabs = tabs.map((tab) => {
+    if (tab.id !== targetTab.id) return tab;
+    return {
+      ...tab,
+      rows: tab.rows.map((row) => {
+        if (row.id !== obligation.linkedRowId) return row;
+        let nextRow = row;
+        deadlineCols.forEach((col) => {
+          if (action === 'complete' && validDate) {
+            const current = normalizeDeadlineCellValue(row[col.id]);
+            if (current.actualDate === validDate) return;
+            nextRow = {
+              ...nextRow,
+              [col.id]: applyActualDateUpdate(nextRow[col.id], validDate)
+            };
+            changed = true;
+          } else if (action === 'reopen') {
+            const current = normalizeDeadlineCellValue(row[col.id]);
+            if (!current.actualDate) return;
+            if (obligation.completedAt && current.actualDate !== obligation.completedAt) return;
+            nextRow = {
+              ...nextRow,
+              [col.id]: applyActualDateUpdate(nextRow[col.id], null)
+            };
+            changed = true;
+          }
+        });
+        return nextRow;
+      })
+    };
+  });
+
+  return changed ? nextTabs : tabs;
+}
+
+/**
+ * Синхронизирует `EmployeeObligation` при отметке выполнения `deadline_control` ячейки
+ * в таблице модуля (через `linkedRowId` или по связи на работника).
+ */
+export function syncObligationsFromDeadlineCell(params: {
+  obligations: EmployeeObligation[];
+  tabs: Tab[];
+  tabId: string;
+  rowId: string;
+  completedAtIso: string;
+}): EmployeeObligation[] {
+  const { obligations, tabs, tabId, rowId, completedAtIso } = params;
+  const validDate = parseFlexibleDateToIso(completedAtIso);
+  if (!validDate || obligations.length === 0) return obligations;
+
+  const tab = tabs.find((t) => t.id === tabId);
+  if (!tab || !tab.moduleId || tab.moduleId === 'employees' || tab.id === 'tab_employees') {
+    return obligations;
+  }
+  const row = tab.rows.find((r) => r.id === rowId);
+  if (!row) return obligations;
+
+  const sortByDue = (a: EmployeeObligation, b: EmployeeObligation) =>
+    (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+
+  let matched = obligations
+    .filter(
+      (item) =>
+        item.status === 'pending' &&
+        item.linkedRowId === rowId &&
+        item.moduleId === tab.moduleId
+    )
+    .sort(sortByDue)[0];
+
+  if (!matched) {
+    const employeesTab = tabs.find(
+      (t) => t.moduleId === 'employees' || t.id === 'tab_employees'
+    );
+    if (employeesTab) {
+      const workerRelCol = tab.columns.find(
+        (col) => col.type === 'relation' && col.relation?.masterTabId === employeesTab.id
+      );
+      if (workerRelCol) {
+        const masterColId = workerRelCol.relation?.masterColumnId || 'emp_fio';
+        const workerKey = String(row[workerRelCol.id] ?? '').trim().toLowerCase();
+        if (workerKey) {
+          const matchingEmps = employeesTab.rows.filter(
+            (empRow) => String(empRow[masterColId] ?? '').trim().toLowerCase() === workerKey
+          );
+          if (matchingEmps.length === 1) {
+            const empId = matchingEmps[0].id;
+            matched = obligations
+              .filter(
+                (item) =>
+                  item.status === 'pending' &&
+                  item.employeeRowId === empId &&
+                  item.moduleId === tab.moduleId
+              )
+              .sort(sortByDue)[0];
+          }
+        }
+      }
+    }
+  }
+
+  if (!matched) return obligations;
+
+  const withLink =
+    matched.linkedRowId === rowId
+      ? obligations
+      : obligations.map((item) =>
+          item.id === matched!.id ? { ...item, linkedRowId: rowId } : item
+        );
+
+  return completeObligation(withLink, matched.id, validDate);
+}
+
+/**
  * Контрольные точки: «принят, но обязательный документ не оформлен».
- * В отличие от сроков это проверка полноты пакета.
+ * В отличие от сроков это проверка полноты пакета. Уволенные работники исключаются.
  */
 export function detectControlViolations(
   obligations: EmployeeObligation[] | undefined,
   employees: Array<{ row: Row; tab?: Tab }>,
-  todayIso: string = getTodayIso()
+  todayIso: string = getTodayIso(),
+  options?: { events?: EmployeeEvent[] }
 ): ControlViolation[] {
   if (!Array.isArray(obligations)) return [];
   const violations: ControlViolation[] = [];
 
   employees.forEach(({ row, tab }) => {
+    if (isEmployeeDismissed(options?.events, row.id, row)) return;
     const employeeName = getEmployeeDisplayName(row, tab);
     obligations
       .filter(
@@ -762,8 +937,11 @@ export const obligationService = {
   buildLinkedRow,
   ensureHireObligations,
   ensureEventObligations,
+  skipPendingObligationsForDismissal,
   rescheduleObligationsForHireDate,
   syncEmployeeObligationsForProfileChange,
+  syncDeadlineControlFromObligation,
+  syncObligationsFromDeadlineCell,
   removeObligationsForEmployees,
   removeEventsForEmployees,
   completeObligation,

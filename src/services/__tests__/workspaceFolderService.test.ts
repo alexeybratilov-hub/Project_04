@@ -3,6 +3,7 @@ import {
   __setConnectedHandleForTests,
   deleteWorkspaceFile,
   listWorkspaceFiles,
+  moveWorkspaceFile,
   readBinaryFile,
   readDatabaseText,
   writeBinaryFile,
@@ -140,6 +141,25 @@ describe('workspaceFolderService (File System Access API без нативног
     expect(await listWorkspaceFiles(['normatives'])).toEqual(['a.pdf', 'b.pdf']);
     expect(await deleteWorkspaceFile(['normatives', 'a.pdf'])).toBe(true);
     expect(await listWorkspaceFiles(['normatives'])).toEqual(['b.pdf']);
+  });
+
+  it('перемещает файл между каталогами и возвращает moved: false, если исходного файла нет', async () => {
+    await writeBinaryFile(['documents', 'Приказы', 'doc1.docx'], new Blob(['CONTENT']));
+    const moveOk = await moveWorkspaceFile(
+      ['documents', 'Приказы', 'doc1.docx'],
+      ['documents', '_archive', 'Приказы', 'doc1.docx']
+    );
+    expect(moveOk).toEqual({ ok: true, moved: true });
+    expect(await readBinaryFile(['documents', 'Приказы', 'doc1.docx'])).toBeNull();
+    const archived = await readBinaryFile(['documents', '_archive', 'Приказы', 'doc1.docx']);
+    expect(archived).not.toBeNull();
+    expect(await archived!.text()).toBe('CONTENT');
+
+    const moveMissing = await moveWorkspaceFile(
+      ['documents', 'Приказы', 'missing.docx'],
+      ['documents', '_archive', 'Приказы', 'missing.docx']
+    );
+    expect(moveMissing).toEqual({ ok: true, moved: false });
   });
 
   it('возвращает ошибку вместо исключения, если папка отключена', async () => {

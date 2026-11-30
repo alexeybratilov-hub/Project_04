@@ -265,6 +265,8 @@ export const NewTabModal: React.FC<NewTabModalProps> = ({
         isOpen={isOpen}
         onClose={requestClose}
         size="3xl"
+        bodyScroll
+        bodyClassName="p-6"
         icon={<Table className="w-5 h-5" />}
         iconTone="blue"
         title="Создание новой вкладки (таблицы)"
@@ -302,7 +304,7 @@ export const NewTabModal: React.FC<NewTabModalProps> = ({
           id={formId}
           noValidate
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto p-6 space-y-5 text-xs"
+          className="space-y-5 text-xs"
         >
           {errorMsg && (
             <StatusBanner variant="error" compact>
@@ -384,7 +386,7 @@ export const NewTabModal: React.FC<NewTabModalProps> = ({
                     Отметьте столбцы из мастер-таблиц — они будут добавлены в новую таблицу с <strong>такими же названиями</strong> и зависимыми выпадающими списками в ячейках:
                   </p>
 
-                  <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+                  <div className="space-y-2.5">
                     {masterTabs.map((mTab) => (
                       <div
                         key={mTab.id}

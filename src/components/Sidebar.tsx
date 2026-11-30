@@ -9,9 +9,11 @@ import {
   ClipboardCheck,
   FolderOpen,
   HeartPulse,
+  Key,
   LayoutGrid,
   ShieldCheck,
   Sparkles,
+  Table2,
   Users,
   X
 } from 'lucide-react';
@@ -101,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     })
     .filter(Boolean) as Array<{ moduleId: string; icon: React.ReactNode }>;
 
-  const installedTabIds = new Set(tabs.map((tab) => tab.id));
+  const tabById = new Map(tabs.map((tab) => [tab.id, tab]));
   const items = [
     {
       id: SYSTEM_DASHBOARD_TAB_ID,
@@ -127,12 +129,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'ppe', label: 'СИЗ', icon: MODULE_ICONS.ppe, tabId: 'tab_siz' },
     { id: 'sout', label: 'СОУТ', icon: MODULE_ICONS.sout, tabId: 'tab_factors' },
     { id: 'incidents', label: 'Несчастные случаи', icon: MODULE_ICONS.incidents, tabId: 'tab_incidents' }
-  ].filter(
-    (entry) =>
-      installedModules.includes(entry.id) &&
-      installedTabIds.has(entry.tabId) &&
-      moduleTabs.some((module) => module.moduleId === entry.id)
-  );
+  ]
+    .filter(
+      (entry) =>
+        installedModules.includes(entry.id) &&
+        tabById.has(entry.tabId) &&
+        moduleTabs.some((module) => module.moduleId === entry.id)
+    )
+    .map((entry) => ({
+      ...entry,
+      label: tabById.get(entry.tabId)?.name || entry.label
+    }));
+
+  const moduleTabIdSet = new Set(moduleEntries.map((entry) => entry.tabId));
+  const customTabs = tabs.filter((tab) => !moduleTabIdSet.has(tab.id));
 
   const renderItem = (
     key: string,
@@ -160,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {!isCollapsed && <span className="truncate font-medium">{label}</span>}
       {!isCollapsed && Boolean(badge) && (
         <span
-          className={`ml-auto rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+          className={`ml-auto rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
             isActive
               ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900'
               : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
@@ -257,6 +267,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
           activeTabId === entry.tabId,
           () => onSelectTab(entry.tabId)
         )
+      )}
+
+      {customTabs.length > 0 && (
+        <>
+          {!isCollapsed && (
+            <div className="px-1 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--lg-text-micro)] dark:text-[color:var(--lg-text-muted)]">
+              Таблицы
+            </div>
+          )}
+          {customTabs.map((tab) =>
+            renderItem(
+              `custom-${tab.id}`,
+              tab.name,
+              tab.isMaster ? <Key className="w-[18px] h-[18px]" /> : <Table2 className="w-[18px] h-[18px]" />,
+              activeTabId === tab.id,
+              () => onSelectTab(tab.id)
+            )
+          )}
+        </>
       )}
 
       <div className="mt-auto space-y-1 pt-2">

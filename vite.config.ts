@@ -5,11 +5,11 @@ import { defineConfig } from 'vite';
 
 // Dev-сервер по умолчанию доступен только локально.
 // Для проверки с другого устройства задайте DEV_HOST=0.0.0.0 и DEV_ALLOWED_HOSTS=*.
-const devHost = process.env.DEV_HOST || 'localhost';
+const devHost = process.env.DEV_HOST || '0.0.0.0';
 const allowedHosts: true | string[] =
-  process.env.DEV_ALLOWED_HOSTS === '*'
-    ? true
-    : (process.env.DEV_ALLOWED_HOSTS || 'localhost,127.0.0.1').split(',');
+  process.env.DEV_ALLOWED_HOSTS && process.env.DEV_ALLOWED_HOSTS !== '*'
+    ? process.env.DEV_ALLOWED_HOSTS.split(',')
+    : true;
 
 export default defineConfig(() => {
   return {

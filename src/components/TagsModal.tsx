@@ -35,6 +35,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
   const [copiedTagId, setCopiedTagId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [newTagName, setNewTagName] = useState('');
+  const [newTagError, setNewTagError] = useState('');
   const [newTagTabId, setNewTagTabId] = useState(tabs[0]?.id || '');
   const [newTagColId, setNewTagColId] = useState(tabs[0]?.columns[0]?.id || '');
   const [newTagDesc, setNewTagDesc] = useState('');
@@ -58,6 +59,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
       setPendingDeleteTag(null);
       setPendingDiscardConfirm(false);
       setNewTagName('');
+      setNewTagError('');
       setNewTagDesc('');
       setSearch('');
     }
@@ -98,11 +100,28 @@ export const TagsModal: React.FC<TagsModalProps> = ({
 
   const handleAddTag = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTagName.trim() || !newTagTabId || !newTagColId) return;
+    setNewTagError('');
+    const trimmedRaw = newTagName.trim();
+    if (!trimmedRaw) {
+      setNewTagError('Введите имя тега.');
+      return;
+    }
+    if (!newTagTabId || !newTagColId) {
+      setNewTagError('Выберите вкладку и столбец для привязки.');
+      return;
+    }
 
-    let formattedName = newTagName.trim();
-    if (!formattedName.startsWith('{')) formattedName = '{' + formattedName;
-    if (!formattedName.endsWith('}')) formattedName = formattedName + '}';
+    const stripped = trimmedRaw.replace(/^\{+|\}+$/g, '').trim();
+    if (!stripped) {
+      setNewTagError('Имя тега не может быть пустым.');
+      return;
+    }
+    const formattedName = `{${stripped}}`;
+
+    if (localTags.some((t) => t.name.trim().toLowerCase() === formattedName.toLowerCase())) {
+      setNewTagError(`Тег ${formattedName} уже зарегистрирован.`);
+      return;
+    }
 
     const newTag: Tag = {
       id: createUniqueId('tag'),
@@ -115,6 +134,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
     const updated = [...localTags, newTag];
     setLocalTags(updated);
     setNewTagName('');
+    setNewTagError('');
     setNewTagDesc('');
     showToast(`Тег ${formattedName} добавлен в черновик`, 'info');
   };
@@ -139,11 +159,10 @@ export const TagsModal: React.FC<TagsModalProps> = ({
   };
 
   const handleSaveAndClose = () => {
-    if (!tagsChanged && newTagName.trim()) {
-      showToast(
-        `Нажмите кнопку «+», чтобы добавить тег «${newTagName.trim()}» в список перед сохранением.`,
-        'warning'
-      );
+    if (newTagName.trim()) {
+      const msg = `Нажмите кнопку «+», чтобы добавить тег «${newTagName.trim()}» в список перед сохранением.`;
+      setNewTagError(msg);
+      showToast(msg, 'warning');
       return;
     }
     if (tagsChanged) {
@@ -168,6 +187,8 @@ export const TagsModal: React.FC<TagsModalProps> = ({
         onClose={requestClose}
         size="4xl"
         heightClass="max-h-[90vh]"
+        bodyScroll
+        bodyClassName="p-6 space-y-6"
         icon={<TagIcon className="w-5 h-5" />}
         iconTone="indigo"
         title="Пул тегов шаблонизатора"
@@ -203,7 +224,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
           </div>
         }
       >
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <>
           {/* Orphaned Tags Warning */}
           {orphanedTags.length > 0 && (
             <StatusBanner
@@ -219,7 +240,10 @@ export const TagsModal: React.FC<TagsModalProps> = ({
                   <button
                     key={tName}
                     type="button"
-                    onClick={() => setNewTagName(tName)}
+                    onClick={() => {
+                      setNewTagName(tName);
+                      setNewTagError('');
+                    }}
                     className="px-2 py-0.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 rounded font-mono text-[11px] hover:bg-amber-100 transition-colors cursor-pointer"
                   >
                     + {tName}
@@ -231,6 +255,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
 
           {/* Add New Tag Form */}
           <form
+            noValidate
             onSubmit={handleAddTag}
             className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
           >
@@ -238,14 +263,18 @@ export const TagsModal: React.FC<TagsModalProps> = ({
               Создать новую привязку тега:
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
-              <FormField label="Имя тега ({Имя}):">
+              <FormField label="Имя тега ({Имя}):" error={newTagError}>
                 <AppInput
                   type="text"
                   compact
                   mono
+                  error={Boolean(newTagError)}
                   placeholder="{Новый_тег}"
                   value={newTagName}
-                  onChange={(e) => setNewTagName(e.target.value)}
+                  onChange={(e) => {
+                    setNewTagName(e.target.value);
+                    if (newTagError) setNewTagError('');
+                  }}
                 />
               </FormField>
 
@@ -396,7 +425,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
               </table>
             </div>
           </div>
-        </div>
+        </>
       </AppModal>
 
       <ConfirmDialog

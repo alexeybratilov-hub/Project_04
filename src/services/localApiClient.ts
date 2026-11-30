@@ -56,13 +56,13 @@ let inMemoryToken: string | null = null;
 let currentRevision = 0;
 
 function isLoopbackHost(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || !window.location) return false;
   const host = window.location.hostname;
   return host === '127.0.0.1' || host === 'localhost';
 }
 
 function getOriginScope(): string {
-  if (typeof window === 'undefined') return 'server';
+  if (typeof window === 'undefined' || !window.location) return 'server';
   return window.location.origin || `${window.location.protocol}//${window.location.host}`;
 }
 

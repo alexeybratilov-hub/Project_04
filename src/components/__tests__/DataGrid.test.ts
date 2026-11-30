@@ -1,18 +1,21 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Column } from '../../types/database';
+import { Column, Tab } from '../../types/database';
 import {
   clampColumnWidth,
   compareGridCellValues,
   createQuickAddColumn,
+  DataGrid,
   DEFAULT_COLUMN_WIDTH,
   getCellSearchableText,
   getDeadlineCellDisplayModel,
+  isCellLikelyTruncated,
   MAX_COLUMN_WIDTH,
   MIN_COLUMN_WIDTH,
   NARROW_HEADER_BREAKPOINT,
 } from '../DataGrid';
+import { filterRelationOptions } from '../RelationCombobox';
 import {
   applyDraftActualDateChange,
   applyDraftCompletedToday,
@@ -187,5 +190,90 @@ describe('DataGrid & DeadlineCellPopover integration (T-46)', () => {
     expect(html).toContain('2025-05-01');
     expect(html).toContain('2026-04-20');
     expect(html).not.toContain('[object Object]');
+  });
+});
+
+describe('P2-2 & P2-4: RelationCombobox filtering, truncated narrow cell check, and duplicate master key indicator', () => {
+  it('filterRelationOptions prioritizes prefix matches before substring matches', () => {
+    const options = [
+      'Старший инженер ОТ',
+      'Инженер по ОТ',
+      'Главный инженер',
+      'Специалист по СОУТ'
+    ];
+    expect(filterRelationOptions(options, '')).toEqual(options);
+    expect(filterRelationOptions(options, 'инженер')).toEqual([
+      'Инженер по ОТ',
+      'Старший инженер ОТ',
+      'Главный инженер'
+    ]);
+    expect(filterRelationOptions(options, 'несуществующий')).toEqual([]);
+  });
+
+  it('isCellLikelyTruncated detects overflow in narrow non-wrapped columns while preserving always-wrapped columns', () => {
+    const text35 = 'Профессиональная переподготовка (256 ч.)';
+    expect(isCellLikelyTruncated(text35, 110, false)).toBe(true);
+    expect(isCellLikelyTruncated(text35, 220, false)).toBe(false);
+    expect(isCellLikelyTruncated(text35, 110, true)).toBe(false);
+    expect(isCellLikelyTruncated('Коротко', 110, false)).toBe(false);
+    expect(isCellLikelyTruncated('A'.repeat(120), 300, false)).toBe(true);
+  });
+
+  it('DataGrid highlights duplicate master relation keys with дубль indicator', () => {
+    const masterTab: Tab = {
+      id: 'tab_emp',
+      name: 'Сотрудники',
+      isMaster: true,
+      columns: [{ id: 'c_fio', name: 'ФИО', type: 'text', width: 200 }],
+      rows: [
+        { id: 'm1', c_fio: 'Иванов Иван Иванович' },
+        { id: 'm2', c_fio: 'Иванов Иван Иванович' },
+        { id: 'm3', c_fio: 'Петров Пётр Петрович' }
+      ],
+      attachedDocs: []
+    };
+    const childTab: Tab = {
+      id: 'tab_med',
+      name: 'Медосмотры',
+      columns: [
+        {
+          id: 'c_emp',
+          name: 'Сотрудник',
+          type: 'relation',
+          relation: { masterTabId: 'tab_emp', masterColumnId: 'c_fio' },
+          width: 220
+        }
+      ],
+      rows: [
+        { id: 'r1', c_emp: 'Иванов Иван Иванович' },
+        { id: 'r2', c_emp: 'Петров Пётр Петрович' }
+      ],
+      attachedDocs: []
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(DataGrid, {
+        currentTab: childTab,
+        allTabs: [masterTab, childTab],
+        templates: [],
+        onAddRow: () => undefined,
+        onUpdateCell: () => undefined,
+        onDeleteRows: () => undefined,
+        onAddColumn: () => undefined,
+        onUpdateColumn: () => undefined,
+        onReorderColumns: () => undefined,
+        onAttemptEditRelation: () => undefined,
+        onOpenColumnEditor: () => undefined,
+        onOpenExcelImport: () => undefined,
+        onExportExcel: () => undefined,
+        onOpenTemplates: () => undefined,
+        onOpenNormativeDocs: () => undefined,
+        onOpenLLMStudio: () => undefined
+      })
+    );
+
+    const dupMatches = [...html.matchAll(/data-testid="relation-duplicate-badge"/g)];
+    expect(dupMatches).toHaveLength(1);
+    expect(html).toContain('дубль');
   });
 });

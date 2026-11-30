@@ -2,9 +2,17 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { AppModal } from '../ui/AppModal';
+import { ToastProvider } from '../ui/ToastProvider';
 import { WorkspaceFolderModal } from '../WorkspaceFolderModal';
 import { MasterJumpDialog } from '../MasterJumpDialog';
-import type { Tab } from '../../types/database';
+import { HelpModal } from '../HelpModal';
+import { NewTabModal } from '../NewTabModal';
+import { LegalEntityModal } from '../LegalEntityModal';
+import { MasterDependenciesModal } from '../MasterDependenciesModal';
+import { BackupModal } from '../BackupModal';
+import { TagsModal } from '../TagsModal';
+import { ColumnEditorModal } from '../ColumnEditorModal';
+import type { DatabaseState, Tab } from '../../types/database';
 
 /**
  * 20261129-ot-modal-scroll: контракт прокрутки тела модалки.
@@ -217,5 +225,151 @@ describe('20261129-ot-modal-scroll: MasterJumpDialog — тело прокруч
     expect(slot).not.toBeNull();
     expect(markup.indexOf('Нет, остаться')).toBeGreaterThan(slot!.index);
     expect(markup.indexOf('перейти в')).toBeGreaterThan(slot!.index);
+  });
+});
+
+describe('P1-3: единый слот прокрутки в мигрированных модалках', () => {
+  const sampleTab: Tab = {
+    id: 't1',
+    name: 'Основная',
+    isMaster: true,
+    columns: [{ id: 'c1', name: 'ФИО', type: 'text', width: 200 }],
+    rows: [{ id: 'r1', c1: 'Иванов' }],
+    attachedDocs: []
+  };
+  const sampleState: DatabaseState = {
+    version: '1.4.0',
+    lastSaved: '2026-06-01T10:00:00.000Z',
+    activeEntityId: 'e1',
+    entities: [
+      {
+        id: 'e1',
+        profile: {
+          shortName: 'ООО Тест',
+          fullName: 'ООО Тест',
+          inn: '7701000001',
+          kpp: '',
+          ogrn: '',
+          okpo: '',
+          okved: '',
+          bankDetails: '',
+          bankIn: '',
+          legalAddress: '',
+          email: '',
+          phone: '',
+          directorFio: ''
+        },
+        tabs: [sampleTab],
+        templates: [],
+        tags: [],
+        llmLogs: [],
+        generatedDocs: [],
+        employeeObligations: [],
+        employeeEvents: [],
+        createdAt: '2026-06-01T10:00:00.000Z',
+        updatedAt: '2026-06-01T10:00:00.000Z'
+      }
+    ],
+    tabs: [sampleTab],
+    templates: [],
+    tags: [],
+    auditLog: [],
+    generatedDocs: [],
+    normativeDocs: [],
+    llmConfig: {
+      providerId: 'local_ollama',
+      providerKind: 'local',
+      apiFormat: 'ollama',
+      endpoint: 'http://localhost:11434',
+      model: 'llama3',
+      timeoutMs: 30000,
+      temperature: 0.2,
+      status: 'idle'
+    },
+    llmLogs: [],
+    settings: {
+      databaseDirectory: '',
+      portableMode: true,
+      theme: 'light',
+      autoSave: true
+    }
+  };
+
+  it('HelpModal, NewTabModal, LegalEntityModal, MasterDependenciesModal, BackupModal, TagsModal, ColumnEditorModal имеют ровно один bodyScroll слот', () => {
+    const cases: Array<[string, React.ReactElement]> = [
+      ['HelpModal', React.createElement(HelpModal, { isOpen: true, onClose: () => {} })],
+      [
+        'NewTabModal',
+        React.createElement(NewTabModal, {
+          isOpen: true,
+          onClose: () => {},
+          existingTabs: [sampleTab],
+          onCreateTab: () => {}
+        })
+      ],
+      [
+        'LegalEntityModal',
+        React.createElement(LegalEntityModal, {
+          isOpen: true,
+          mode: 'create',
+          onClose: () => {},
+          entities: sampleState.entities,
+          onSaveEntity: () => {}
+        })
+      ],
+      [
+        'MasterDependenciesModal',
+        React.createElement(MasterDependenciesModal, {
+          isOpen: true,
+          onClose: () => {},
+          masterTab: sampleTab,
+          allTabs: [sampleTab],
+          onApplyDependencies: () => {}
+        })
+      ],
+      [
+        'BackupModal',
+        React.createElement(BackupModal, {
+          isOpen: true,
+          onClose: () => {},
+          databaseState: sampleState,
+          onRestoreDatabase: async () => ({ ok: true, state: sampleState, rolledBack: false }),
+          onResetDatabase: () => {}
+        })
+      ],
+      [
+        'TagsModal',
+        React.createElement(ToastProvider, {
+          children: React.createElement(TagsModal, {
+            isOpen: true,
+            onClose: () => {},
+            tags: [],
+            tabs: [sampleTab],
+            templates: [],
+            onSaveTags: () => {}
+          })
+        })
+      ],
+      [
+        'ColumnEditorModal',
+        React.createElement(ColumnEditorModal, {
+          isOpen: true,
+          onClose: () => {},
+          currentTab: sampleTab,
+          allTabs: [sampleTab],
+          tags: [],
+          holidays: [],
+          onUpdateColumns: () => {}
+        })
+      ]
+    ];
+
+    for (const [name, el] of cases) {
+      const markup = render(el);
+      const owners = overflowOwners(markup);
+      expect(owners, `${name} overflow owners`).toHaveLength(1);
+      expect(owners[0], `${name} missing flex-1`).toContain('flex-1');
+      expect(owners[0], `${name} missing min-h-0`).toContain('min-h-0');
+    }
   });
 });

@@ -11,7 +11,7 @@
 - **Шрифты**: `Manrope` + `JetBrains Mono` подключаются локально через `@fontsource-variable/*` (без внешних CDN — приложение должно выглядеть одинаково офлайн).
 - **Документы и таблицы**: собственный OOXML-парсер и генератор `ooxmlWorkbookService.ts` на базе `fflate` (импорт/экспорт `.xlsx`/`.xlsm`/`.csv` с поддержкой Win-1251, без уязвимого пакета `xlsx`), `docx` (генерация Word `.docx`), `jspdf` (генерация PDF со встроенным кириллическим шрифтом `DejaVuSans` в `src/data/cyrillicFont.ts`), `fflate` (также разбор OOXML для `.docx`-шаблонов и сборка `.zip`-пакетов в `zipExportService.ts`). `docx`, `jspdf` и шрифты PDF загружаются лениво (`await import()`) и не попадают в стартовый бандл.
 - **Нативный Windows-рантайм**: `launcher.c` + `resources.rc` -> кросс-компиляция `x86_64-w64-mingw32-gcc` в 64-битный GUI PE `public/download/OT-Baza.exe` и пакет `public/download/OT-Baza-Windows.zip`.
-- **Тестирование**: Vitest 5.1 (`pnpm test` -> `vitest run`), TypeScript strict (`pnpm lint` -> `tsc --noEmit`).
+- **Тестирование**: Vitest 5.1 (`pnpm test` -> `vitest run`; в ограниченной среде `npx vitest run --pool=threads`), TypeScript strict (`pnpm lint` -> `tsc --noEmit`).
 
 ### Режимы хранения и работы
 1. **`native-fs` (запуск через `OT-Baza.exe`)**:
@@ -78,14 +78,15 @@
 - `documentGenerator.ts` + `documentGenerator.test.ts` — подстановка тегов юрлица и таблиц, экспорт `.docx` и кириллических `.pdf`, групповые документы с разметкой `[ТАБЛИЦА]...[/ТАБЛИЦА]`.
 - `zipExportService.ts` — сборка `.zip`-архивов пакетов документов с санитизацией и дедупликацией путей.
 - `gitReadinessService.ts` + `gitReadinessService.test.ts` — оценка готовности к проверке ГИТ по 9 категориям (100 баллов), ранжирование пробелов и экспорт отчёта в DOCX/PDF/XLSX.
-- `deadlineService.ts` + `deadlineService.test.ts` — расчёт сроков, рабочие дни и предзагруженный производственный календарь РФ (`RF_PRODUCTION_CALENDAR_2026`/`2027`).
+- `deadlineService.ts` + `deadlineService.test.ts` — расчёт сроков, рабочие дни, производственный календарь РФ (`RF_PRODUCTION_CALENDAR_2026`/`2027`), дедупликация/snooze уведомлений и очистка `snoozedNotificationKeys` при удалении строк/вкладок/юрлиц.
+- `documentStorageService.ts` + `documentStorageService.test.ts` — единый дисковый слой для шаблонов (`templates/`) и документов (`documents/` + `АРХИВ/`) поверх `workspaceFolderService` (`file-handle`) и `localApiClient` (`native-fs`).
 - `generatedDocsService.ts` + `generatedDocsService.test.ts` — регистрация сформированных документов, автоматическая архивация дублей в `<Категория>/АРХИВ/<дд.мм.гггг>/`.
 - `ollamaService.ts` + `llmProviders.test.ts` — проверка подключения, обезличивание ПДн (152-ФЗ) с локальной ре-гидратацией ответа и генерация по 4 форматам (`ollama`, `openai`, `anthropic`, `gemini`).
 - `portablePackageService.ts` + `portablePackageService.test.ts` — экспорт портативного комплекта и HTML/DOCX вспомогательные функции.
 
 ### Интерфейс (`src/components/` и `src/components/ui/`)
 - Главная оболочка: `App.tsx`, `TitleBar.tsx`, `MenuBar.tsx`, `TabBar.tsx`, `StatusBar.tsx`.
-- Таблица и навигация по связям: `DataGrid.tsx` (`sticky right-0` действия, просмотр длинных ячеек, безопасный `boolean` и `'link'`), `ImportHintCard.tsx`, `MasterJumpDialog.tsx`.
+- Таблица и навигация по связям: `DataGrid.tsx` (`sticky left` + `sticky right-0` действия, быстрые фильтры сроков/битых связей, клавиатурная навигация `Tab`/`Shift+Tab`, просмотр длинных и узких ячеек, индикация дублей мастер-ключей, безопасный `boolean` и `'link'`), `RelationCombobox.tsx` (портальный поисковый выбор значений мастера), `ImportHintCard.tsx`, `MasterJumpDialog.tsx`.
 - Дизайн-система (`src/components/ui/`): `AppModal.tsx`, `AppButton.tsx`, `AppInput.tsx`, `FormField.tsx`, `InlineConfirm.tsx`, `StatusBanner.tsx`, `ConfirmDialog.tsx`, `ToastProvider.tsx`, `ErrorBoundary.tsx`, `modalStack.ts`, `zIndex.ts`. Все 14 модальных окон (плюс `MasterJumpDialog` и `TagCatalogDrawer` как оверлеи) унифицированы на этих примитивах с поддержкой focus-trap, LIFO `Escape` и `dirty-guard`; `FormField` сам связывает label с контролом (`useId` + `aria-describedby`).
 - Модальные окна управления структурой и данными:
   - `LegalEntityModal.tsx` — карточка юрлица (создание, редактирование 13 реквизитов, клонирование).
@@ -99,16 +100,16 @@
 
 ## 3. Текущий статус
 
-Функционально реализованы задачи `T-01`–`T-49` (включая «Контроль сроков»), модульный трек `M-01`–`M-12`, дизайн-трек `D-1`–`D-5` в объёме v1–v2 и продуктовый/ИБ-пакет `P-01`–`P-06`. Актуальная проверка (2026-11-27): **196 тестов в 21 файле** (`pnpm test`), `tsc --noEmit` — 0 ошибок при `strict: true`, `vite build` проходит, `pnpm audit --prod` — 0 уязвимостей.
+Функционально реализованы задачи `T-01`–`T-50` (включая «Контроль сроков» и перенос БД), модульный трек `M-01`–`M-12`, дизайн-трек `D-1`–`D-5` (веб-интерфейс и модалки/таблицы доведены в рамках цикла P0–P3), продуктовый/ИБ-пакет `P-01`–`P-06` и улучшения P0–P3 (2026-11-29). Актуальная проверка (2026-11-29): **334 теста в 34 файлах** (`npx vitest run --pool=threads`), `tsc --noEmit` — 0 ошибок при `strict: true`, `vite build` проходит.
 
 Стартовый (web) бандл ≈ 1.35 МБ (≈ 390 КБ gzip); шрифты PDF (`cyrillicFont`, 1.96 МБ) и `jspdf`/`docx` вынесены в отдельные ленивые чанки.
 
-**Портативный сценарий (2026-11-27):** нативный клиент — `ОТ-База.exe` (≈258 КБ, `anycpu`) — переносится на флешке и запускается на любом ПК с Windows 10/11 без установки, прав администратора и интернета. Все данные, документы и бэкапы лежат рядом с EXE; при запрете записи — резервная папка с предупреждением. Основной функционал (сроки, нормативка, списки, шаблоны, импорт/экспорт Excel и CSV) работает без ИИ и без сети. Проверки: `--selftest` 41/41, `--portable-check` exit 0, экспорт проверен `openpyxl`.
+**Портативный сценарий (2026-11-27):** нативный клиент — `ОТ-База.exe` (≈258 КБ, `anycpu`) — переносится на флешке и запускается на любом ПК с Windows 10/11 без установки, прав администратора и интернета. Все данные, документы и бэкапы лежат рядом с EXE; при запрете записи — резервная папка с предупреждением. Основной функционал (сроки, нормативка, списки, шаблоны, импорт/экспорт Excel и CSV) работает без ИИ и без сети. Проверки: `--selftest` 77/77, `--portable-check` exit 0, `--layout-check` 0 нарушений.
 
 Оставшиеся незакрытые пункты:
-1. **`T-36`** — выполнен (пакетный отчёт генерации с изоляцией сбоев по строкам, `BatchGenerationReportPanel.tsx`).
-2. **Windows-релиз**: `OT-Baza.exe` / `OT-Baza-Windows.zip` не собираются в этой среде (нет MinGW-w64) и намеренно **не хранятся в git**; собираются командой `python build_native_windows.py` на Windows. Живой прогон нативного сервера, DPI 125/150 % и работа с `./templates/` в Word/LibreOffice остаются за пределами автоматических проверок.
-3. **UX/UI Redesign** `D-5` (финальная гармонизация таблиц) и `D-6` (матрица 18 комбинаций) не завершены.
+1. **Windows-релиз**: `OT-Baza.exe` / `OT-Baza-Windows.zip` не собираются в headless Linux (нет MinGW-w64) и намеренно **не хранятся в git**; для включения правок веб-клиента P0–P3 в оффлайн/десктопную поставку нужно пересобрать `public/app.html` и лаунчеры на Windows (`build_native_windows.py` / `build_desktop_exe.ps1` / `build_web_exe.ps1`).
+2. **UX/UI Redesign `D-6`**: живая браузерная матрица 18 комбинаций (`1920×1080`, `1600×900`, `1366×768` × `100%/125%/150%` × `light/dark`) и проверка диалога `File System Access` после доработок P0–P3 не выполнялись в текущей среде.
+3. **Крупные модули**: `App.tsx` (3914 строк), `DataGrid.tsx` (3599 строк), `deadlineService.ts` (2735 строк) — кандидаты на дальнейшую декомпозицию.
 
 ---
 
@@ -116,7 +117,7 @@
 
 ```bash
 pnpm lint                          # tsc --noEmit (strict)
-pnpm test                          # vitest run (196 тестов, 21 файл)
+pnpm test                          # vitest run (334 теста, 34 файла; в песочнице: npx vitest run --pool=threads)
 pnpm build                         # vite build (dist/ + PWA)
 pnpm check                         # lint + test + build
 
@@ -246,3 +247,16 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
 - **Готовность к проверке ГИТ и календарь РФ 2026–2027 (`gitReadinessService.ts`, `DashboardView.tsx`, `deadlineService.ts`, `DeadlineControlView.tsx`)**: скоринг по 9 направлениям (100 баллов), ранжирование пробелов с переходами к проблемным разделам, экспорт отчёта в DOCX/PDF/XLSX и предзагрузка праздников РФ 2026–2027.
 - **Отказ от `xlsx` и ИБ-защита (`ooxmlWorkbookService.ts`, `storageService.ts`, `BackupModal.tsx`, `AuditLogModal.tsx`, `WindowsPortableModal.tsx`, `HelpModal.tsx`)**: уязвимая зависимость `xlsx@0.18.5` удалена (0 уязвимостей по `pnpm audit --prod`), импорт/экспорт `.xlsx`/`.xlsm`/`.csv` переведён на `ooxmlWorkbookService.ts` поверх `fflate`, парсинг JSON защищён от `__proto__`/`constructor`/`prototype`, бэкапы поддерживают шифрование `PBKDF2-SHA256` (210 000 итераций) + `AES-256-GCM`, добавлен журнал аудита изменений (до 1000 записей с экспортом в `.xlsx`) и документация по подписи Windows EXE (`signtool.exe`).
 - **Проверки**: `pnpm test` — **196/196 тестов** (21 файл), `pnpm lint` — 0 ошибок, `pnpm build` — успешно, `pnpm audit --prod` — 0 уязвимостей.
+
+---
+
+## 12. Комплексные улучшения P0–P3 в веб-клиенте (2026-11-29)
+
+- **Единый дисковый слой документов (`documentStorageService.ts`, `workspaceFolderService.ts`)**: работа с файлами шаблонов (`.docx`) и сформированных документов (`documents/<Категория>/`, `АРХИВ/<дд.мм.гггг>/`) вынесена в единый сервис, прозрачно обслуживающий `native-fs` и браузерную рабочую папку (`file-handle`).
+- **Эргономика и производительность `DataGrid` (`DataGrid.tsx`, `RelationCombobox.tsx`)**:
+  - `sticky left` первого содержательного столбца, быстрые фильтры сроков (просрочено / скоро) и записей с битыми связями, клавиатурные переходы `Tab`/`Shift+Tab` при редактировании, видимые действия строки.
+  - Портальный поисковый комбобокс `RelationCombobox` (`createPortal` + позиционирование от `getBoundingClientRect()`) с навигацией стрелками и строгим выбором значений Мастера.
+  - Мемоизация расчёта отображения сроков (`deadlineDisplayByCellKey`), детектор дублирующихся мастер-ключей (`дубль`), `isCellLikelyTruncated` для просмотра текста узких столбцов.
+- **Скролл модалок, навигация и визуальная согласованность (`AppModal`, `index.css`, `TitleBar`, `TabBar`, `StatusBar`, `Sidebar`, `DashboardView`, `NormativeDocsModal`)**: устранены вложенные скроллы в `bodyScroll`-модалках, синхронизированы переходы `Sidebar`/`DashboardView`, добавлен `.lg-bar-blur` для полного отключения blur на панелях в режиме `reduced`, статические бейджи-пилюли приведены к компактным чипам `rounded-md`, удалены локальные дубли base64-функций в `NormativeDocsModal`.
+- **Очистка `snoozedNotificationKeys` и справка (`deadlineService.ts`, `App.tsx`, `HelpModal.tsx`)**: удаление строк (`executeRowDelete`), вкладок (`confirmExecuteDeleteTab`) и юрлиц (`handleDeleteEntity`) очищает соответствующие ключи уведомлений; обновлена пользовательская справка.
+- **Проверки**: `npx vitest run --pool=threads` — **334/334 теста (34 файла)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.

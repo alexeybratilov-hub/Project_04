@@ -9,6 +9,7 @@ import {
   AppButton,
   AppModal,
   AppSelect,
+  ConfirmDialog,
   FileValidationRule,
   StatusBanner,
   useFileDropZone
@@ -58,6 +59,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [useOneCZupPreset, setUseOneCZupPreset] = useState<boolean>(false);
   const [autoCreatePositions, setAutoCreatePositions] = useState<boolean>(true);
+  const [isCommitting, setIsCommitting] = useState<boolean>(false);
+  const [isConfirmCloseOpen, setIsConfirmCloseOpen] = useState<boolean>(false);
 
   const isEmployeesTarget = currentTab.moduleId === 'employees' || currentTab.id === 'tab_employees';
 
@@ -72,6 +75,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       setErrorMsg(null);
       setUseOneCZupPreset(false);
       setAutoCreatePositions(true);
+      setIsCommitting(false);
+      setIsConfirmCloseOpen(false);
     }
   }, [isOpen, currentTab?.id]);
 
@@ -201,8 +206,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     autoCreatePositions
   ]);
 
-  const handleCommit = () => {
-    if (!currentSheetData) return;
+  const handleCommit = async () => {
+    if (!currentSheetData || isCommitting) return;
     setErrorMsg(null);
     setDiscrepancies([]);
 
@@ -214,6 +219,9 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       setErrorMsg('Все строки файла являются дубликатами. Снимите отметку пропуска дублей или выберите другой лист/файл.');
       return;
     }
+
+    setIsCommitting(true);
+    try {
 
     if (mode === 'new') {
       // Create new tab as-is
@@ -303,17 +311,33 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
         return;
       }
 
-      onCommitImportExistingTab(currentTab.id, mappedRows);
+      await Promise.resolve(onCommitImportExistingTab(currentTab.id, mappedRows));
       onClose();
+    }
+    } finally {
+      setIsCommitting(false);
     }
   };
 
+  const requestClose = () => {
+    if (isParsing || isCommitting) return;
+    if (currentSheetData) {
+      setIsConfirmCloseOpen(true);
+      return;
+    }
+    onClose();
+  };
+
   return (
+    <>
     <AppModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={requestClose}
+      closeDisabled={isParsing || isCommitting}
       size="4xl"
       heightClass="max-h-[90vh]"
+      bodyScroll
+      bodyClassName="p-6 space-y-6"
       icon={<FileSpreadsheet className="w-5 h-5" />}
       iconTone="emerald"
       title="Импорт данных из Excel / CSV"
@@ -336,23 +360,23 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
             )}
           </div>
           <div className="flex items-center gap-3">
-            <AppButton variant="ghost" onClick={onClose}>
+            <AppButton variant="ghost" disabled={isParsing || isCommitting} onClick={requestClose}>
               Отмена
             </AppButton>
             <AppButton
               variant="primary"
               size="md"
-              onClick={handleCommit}
-              disabled={!currentSheetData || effectiveImportCount === 0}
+              onClick={() => void handleCommit()}
+              disabled={!currentSheetData || effectiveImportCount === 0 || isParsing || isCommitting}
               icon={<Check className="w-4 h-4" />}
             >
-              Выполнить импорт
+              {isCommitting ? 'Импорт...' : 'Выполнить импорт'}
             </AppButton>
           </div>
         </div>
       }
     >
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <>
         {/* Mode Selector */}
         <div className="grid grid-cols-2 gap-3 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-medium">
           <button
@@ -680,7 +704,22 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
             </div>
           </div>
         )}
-      </div>
+      </>
     </AppModal>
+
+    <ConfirmDialog
+      isOpen={isConfirmCloseOpen}
+      danger
+      title="Прервать импорт данных?"
+      description="Файл уже загружен и сопоставлен, но строки ещё не добавлены в таблицу. Закрыть окно импорта?"
+      confirmLabel="Закрыть без импорта"
+      cancelLabel="Вернуться к импорту"
+      onConfirm={() => {
+        setIsConfirmCloseOpen(false);
+        onClose();
+      }}
+      onCancel={() => setIsConfirmCloseOpen(false)}
+    />
+    </>
   );
 };

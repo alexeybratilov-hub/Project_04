@@ -12,7 +12,7 @@ import {
   UserRound
 } from 'lucide-react';
 import { EmployeeEvent, EmployeeEventType, EmployeeObligation, Row, Tab } from '../types/database';
-import { AppModal, AppButton, StatusBanner } from './ui';
+import { AppButton, AppInput, AppModal, AppSelect, ConfirmDialog, FormField, StatusBanner } from './ui';
 import { EMPLOYEE_EVENT_LABELS, MODULE_BY_ID } from '../data/modules';
 import { OCCUPATION_NORMS_DISCLAIMER } from '../data/occupationNorms';
 import {
@@ -23,7 +23,7 @@ import {
   resolveEmployeeContext,
   summarizeObligations
 } from '../services/obligationService';
-import { formatIsoToDisplay } from '../services/deadlineService';
+import { formatIsoToDisplay, parseFlexibleDateToIso } from '../services/deadlineService';
 
 interface EmployeeCardModalProps {
   isOpen: boolean;
@@ -46,7 +46,8 @@ interface EmployeeCardModalProps {
     employeeRowId: string,
     type: EmployeeEventType,
     dateIso: string,
-    note?: string
+    note?: string,
+    options?: { newPosition?: string; newDepartment?: string }
   ) => void;
 }
 
@@ -125,6 +126,18 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
   const [eventType, setEventType] = useState<EmployeeEventType>('transfer');
   const [eventDate, setEventDate] = useState<string>(todayIso);
   const [eventNote, setEventNote] = useState('');
+  const [transferPosition, setTransferPosition] = useState('');
+  const [transferDept, setTransferDept] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    fio?: string;
+    hireDate?: string;
+    eventDate?: string;
+  }>({});
+  const [isConfirmCloseOpen, setIsConfirmCloseOpen] = useState(false);
+  const [pendingDismissalConfirm, setPendingDismissalConfirm] = useState<{
+    dateIso: string;
+    note?: string;
+  } | null>(null);
 
   const positionsTab = useMemo(
     () =>
@@ -183,14 +196,21 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
   }, [positionsTab]);
 
   useEffect(() => {
+    const pos = String(employeeRow[posColId] ?? employeeRow.emp_position ?? '');
+    const dept = String(employeeRow[deptColId] ?? '');
     setDraft({
       fio: String(employeeRow[FIELD_IDS.fio] ?? ''),
       tabNum: String(employeeRow[FIELD_IDS.tabNum] ?? ''),
-      position: String(employeeRow[posColId] ?? employeeRow.emp_position ?? ''),
-      dept: String(employeeRow[deptColId] ?? ''),
+      position: pos,
+      dept,
       hireDate: String(employeeRow[FIELD_IDS.hireDate] ?? ''),
       snils: String(employeeRow[FIELD_IDS.snils] ?? '')
     });
+    setTransferPosition(pos);
+    setTransferDept(dept);
+    setFieldErrors({});
+    setIsConfirmCloseOpen(false);
+    setPendingDismissalConfirm(null);
   }, [employeeRow, posColId, deptColId]);
 
   const summary = useMemo(() => summarizeObligations(obligations, todayIso), [obligations, todayIso]);
@@ -221,7 +241,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
   const name = getEmployeeDisplayName(employeeRow, employeesTab);
   const hireDate = getEmployeeHireDate(employeeRow);
   const events = getEmployeeEvents(employeeEvents, employeeRow.id);
-  const dismissed = isEmployeeDismissed(employeeEvents, employeeRow.id);
+  const dismissed = isEmployeeDismissed(employeeEvents, employeeRow.id, employeeRow);
   const currentPositionValue = String(employeeRow[posColId] ?? employeeRow.emp_position ?? '');
   const currentDeptValue = String(employeeRow[deptColId] ?? '');
   const dirty =
@@ -241,15 +261,70 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
     }));
   };
 
+  const handleSelectTransferPosition = (nextTitle: string) => {
+    const matched = positionOptions.find((opt) => opt.title === nextTitle);
+    setTransferPosition(nextTitle);
+    if (matched?.dept) {
+      setTransferDept(matched.dept);
+    }
+  };
+
   const saveEmployee = () => {
+    const nextErrors: { fio?: string; hireDate?: string } = {};
+    if (!draft.fio.trim()) {
+      nextErrors.fio = 'Укажите ФИО работника';
+    }
+    const rawHire = draft.hireDate.trim();
+    if (rawHire && !parseFlexibleDateToIso(rawHire)) {
+      nextErrors.hireDate = 'Укажите корректную дату приёма';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...nextErrors }));
+      return;
+    }
+
     onUpdateEmployee(employeeRow.id, {
       [FIELD_IDS.fio]: draft.fio.trim(),
       [FIELD_IDS.tabNum]: draft.tabNum.trim(),
       [posColId]: draft.position.trim(),
       [deptColId]: draft.dept.trim(),
-      [FIELD_IDS.hireDate]: draft.hireDate,
+      [FIELD_IDS.hireDate]: rawHire ? parseFlexibleDateToIso(rawHire) || rawHire : '',
       [FIELD_IDS.snils]: draft.snils.trim()
     });
+  };
+
+  const requestClose = () => {
+    if (dirty) {
+      setIsConfirmCloseOpen(true);
+      return;
+    }
+    onClose();
+  };
+
+  const handleSubmitEvent = () => {
+    const parsedDate = parseFlexibleDateToIso(eventDate.trim());
+    if (!parsedDate) {
+      setFieldErrors((prev) => ({ ...prev, eventDate: 'Укажите корректную дату события' }));
+      return;
+    }
+    const cleanNote = eventNote.trim() || undefined;
+    if (eventType === 'dismissal') {
+      setPendingDismissalConfirm({ dateIso: parsedDate, note: cleanNote });
+      return;
+    }
+    onRegisterEvent(
+      employeeRow.id,
+      eventType,
+      parsedDate,
+      cleanNote,
+      eventType === 'transfer'
+        ? {
+            newPosition: transferPosition.trim() || undefined,
+            newDepartment: transferDept.trim() || undefined
+          }
+        : undefined
+    );
+    setEventNote('');
   };
 
   const runDoc = async (obligationId: string) => {
@@ -262,9 +337,10 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
   };
 
   return (
+    <>
     <AppModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={requestClose}
       size="lg"
       icon={<UserRound className="w-5 h-5" />}
       iconTone="blue"
@@ -284,7 +360,7 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
       bodyClassName="p-4 sm:p-5"
       footer={
         <>
-          <AppButton variant="secondary" size="sm" onClick={onClose}>
+          <AppButton variant="secondary" size="sm" onClick={requestClose}>
             Закрыть
           </AppButton>
           {onDownloadPackageZip && (
@@ -315,37 +391,36 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
         {/* Данные работника */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                ФИО
-              </span>
-              <input
+            <FormField label="ФИО" required error={fieldErrors.fio}>
+              <AppInput
+                compact
                 type="text"
+                error={Boolean(fieldErrors.fio)}
                 value={draft.fio}
-                onChange={(event) => setDraft((prev) => ({ ...prev, fio: event.target.value }))}
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft((prev) => ({ ...prev, fio: value }));
+                  if (fieldErrors.fio && value.trim()) {
+                    setFieldErrors((prev) => ({ ...prev, fio: undefined }));
+                  }
+                }}
               />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Табельный №
-              </span>
-              <input
+            </FormField>
+            <FormField label="Табельный №">
+              <AppInput
+                compact
+                mono
                 type="text"
                 value={draft.tabNum}
                 onChange={(event) => setDraft((prev) => ({ ...prev, tabNum: event.target.value }))}
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
               />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Должность (профессия)
-              </span>
+            </FormField>
+            <FormField label="Должность (профессия)">
               {positionOptions.length > 0 ? (
-                <select
+                <AppSelect
+                  compact
                   value={draft.position}
                   onChange={(event) => handleSelectPosition(event.target.value)}
-                  className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
                 >
                   <option value="">— Выберите из штатного расписания —</option>
                   {draft.position &&
@@ -357,51 +432,51 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
                       {opt.title}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               ) : (
-                <input
+                <AppInput
+                  compact
                   type="text"
                   value={draft.position}
                   onChange={(event) => setDraft((prev) => ({ ...prev, position: event.target.value }))}
                   placeholder="Должность по штатному расписанию"
-                  className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
                 />
               )}
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Подразделение
-              </span>
-              <input
+            </FormField>
+            <FormField label="Подразделение">
+              <AppInput
+                compact
                 type="text"
                 value={draft.dept}
                 onChange={(event) => setDraft((prev) => ({ ...prev, dept: event.target.value }))}
                 placeholder="Структурное подразделение"
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
               />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Дата приёма
-              </span>
-              <input
+            </FormField>
+            <FormField label="Дата приёма" error={fieldErrors.hireDate}>
+              <AppInput
+                compact
+                mono
                 type="date"
+                error={Boolean(fieldErrors.hireDate)}
                 value={draft.hireDate}
-                onChange={(event) => setDraft((prev) => ({ ...prev, hireDate: event.target.value }))}
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-mono"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft((prev) => ({ ...prev, hireDate: value }));
+                  if (fieldErrors.hireDate) {
+                    setFieldErrors((prev) => ({ ...prev, hireDate: undefined }));
+                  }
+                }}
               />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                СНИЛС
-              </span>
-              <input
+            </FormField>
+            <FormField label="СНИЛС">
+              <AppInput
+                compact
+                mono
                 type="text"
                 value={draft.snils}
                 onChange={(event) => setDraft((prev) => ({ ...prev, snils: event.target.value }))}
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-mono"
               />
-            </label>
+            </FormField>
           </div>
           {(resolvedContext.soutClass || resolvedContext.harmfulFactor || resolvedContext.ppeNormSummary) && (
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 px-3 py-2 text-[11px] space-y-1 text-slate-600 dark:text-slate-300">
@@ -494,55 +569,94 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
             </ul>
           )}
 
-          <div className="flex flex-wrap items-end gap-2 pt-1">
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Событие
-              </span>
-              <select
-                value={eventType}
-                onChange={(event) => setEventType(event.target.value as EmployeeEventType)}
-                className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-end gap-2">
+              <FormField label="Событие">
+                <AppSelect
+                  compact
+                  value={eventType}
+                  onChange={(event) => setEventType(event.target.value as EmployeeEventType)}
+                >
+                  <option value="transfer">Перевод</option>
+                  <option value="dismissal">Увольнение</option>
+                  <option value="incident">Несчастный случай</option>
+                </AppSelect>
+              </FormField>
+              <FormField label="Дата" error={fieldErrors.eventDate}>
+                <AppInput
+                  compact
+                  mono
+                  type="date"
+                  error={Boolean(fieldErrors.eventDate)}
+                  value={eventDate}
+                  onChange={(event) => {
+                    setEventDate(event.target.value);
+                    if (fieldErrors.eventDate) {
+                      setFieldErrors((prev) => ({ ...prev, eventDate: undefined }));
+                    }
+                  }}
+                />
+              </FormField>
+              <FormField label="Примечание" className="flex-1 min-w-[140px]">
+                <AppInput
+                  compact
+                  type="text"
+                  value={eventNote}
+                  onChange={(event) => setEventNote(event.target.value)}
+                  placeholder="Например: перевод в цех №2"
+                />
+              </FormField>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                disabled={!eventDate}
+                onClick={handleSubmitEvent}
               >
-                <option value="transfer">Перевод</option>
-                <option value="dismissal">Увольнение</option>
-                <option value="incident">Несчастный случай</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Дата
-              </span>
-              <input
-                type="date"
-                value={eventDate}
-                onChange={(event) => setEventDate(event.target.value)}
-                className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-mono"
-              />
-            </label>
-            <label className="block flex-1 min-w-[140px]">
-              <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-0.5">
-                Примечание
-              </span>
-              <input
-                type="text"
-                value={eventNote}
-                onChange={(event) => setEventNote(event.target.value)}
-                placeholder="Например: перевод в цех №2"
-                className="h-8 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-              />
-            </label>
-            <AppButton
-              variant="secondary"
-              size="sm"
-              disabled={!eventDate}
-              onClick={() => {
-                onRegisterEvent(employeeRow.id, eventType, eventDate, eventNote.trim() || undefined);
-                setEventNote('');
-              }}
-            >
-              Зарегистрировать
-            </AppButton>
+                Зарегистрировать
+              </AppButton>
+            </div>
+
+            {eventType === 'transfer' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                <FormField label="Новая должность при переводе">
+                  {positionOptions.length > 0 ? (
+                    <AppSelect
+                      compact
+                      value={transferPosition}
+                      onChange={(event) => handleSelectTransferPosition(event.target.value)}
+                    >
+                      <option value="">— Без изменения должности —</option>
+                      {transferPosition &&
+                        !positionOptions.some((opt) => opt.title === transferPosition) && (
+                          <option value={transferPosition}>{transferPosition}</option>
+                        )}
+                      {positionOptions.map((opt) => (
+                        <option key={opt.title} value={opt.title}>
+                          {opt.title}
+                        </option>
+                      ))}
+                    </AppSelect>
+                  ) : (
+                    <AppInput
+                      compact
+                      type="text"
+                      value={transferPosition}
+                      onChange={(event) => setTransferPosition(event.target.value)}
+                      placeholder="Новая должность"
+                    />
+                  )}
+                </FormField>
+                <FormField label="Новое подразделение">
+                  <AppInput
+                    compact
+                    type="text"
+                    value={transferDept}
+                    onChange={(event) => setTransferDept(event.target.value)}
+                    placeholder="Новое подразделение"
+                  />
+                </FormField>
+              </div>
+            )}
           </div>
         </section>
 
@@ -658,6 +772,43 @@ const EmployeeCardBody: React.FC<EmployeeCardBodyProps> = ({
         )}
       </div>
     </AppModal>
+
+    <ConfirmDialog
+      isOpen={isConfirmCloseOpen}
+      danger
+      title="Несохранённые изменения в карточке"
+      description="В полях карточки сотрудника есть несохранённые правки. Закрыть карточку без сохранения?"
+      confirmLabel="Закрыть без сохранения"
+      cancelLabel="Вернуться"
+      onConfirm={() => {
+        setIsConfirmCloseOpen(false);
+        onClose();
+      }}
+      onCancel={() => setIsConfirmCloseOpen(false)}
+    />
+
+    <ConfirmDialog
+      isOpen={Boolean(pendingDismissalConfirm)}
+      danger
+      title="Зарегистрировать увольнение работника?"
+      description="Работник получит статус «Уволен», прежние невыполненные периодические требования будут переведены в статус пропущенных, а для увольнения сформируются задачи (приказ, возврат СИЗ, закрытие карточки)."
+      confirmLabel="Зарегистрировать увольнение"
+      cancelLabel="Отмена"
+      onConfirm={() => {
+        if (pendingDismissalConfirm) {
+          onRegisterEvent(
+            employeeRow.id,
+            'dismissal',
+            pendingDismissalConfirm.dateIso,
+            pendingDismissalConfirm.note
+          );
+          setEventNote('');
+        }
+        setPendingDismissalConfirm(null);
+      }}
+      onCancel={() => setPendingDismissalConfirm(null)}
+    />
+    </>
   );
 };
 

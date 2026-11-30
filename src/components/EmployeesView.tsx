@@ -84,7 +84,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         overdue: summary.overdue,
         dueSoon: summary.dueSoon,
         nextDue: summary.nearestDueDate,
-        dismissed: isEmployeeDismissed(employeeEvents, row.id),
+        dismissed: isEmployeeDismissed(employeeEvents, row.id, row),
         dismissalDate: getLatestEvent(employeeEvents, row.id, 'dismissal')?.date
       };
     });
