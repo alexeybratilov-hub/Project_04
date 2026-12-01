@@ -272,5 +272,5 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
   - `src/services/deadlineService.ts` (5 строк) → `src/services/deadline/{types.ts, calendar.ts, cellEvaluation.ts, columnConversion.ts, notifications.ts}`.
   - `src/components/DataGrid.tsx` (2929 строк) → `src/components/datagrid/{dataGridCellUtils.ts, DataGridToolbar.tsx, DataGridPagination.tsx, DataGridDialogs.tsx}`.
   - `src/App.tsx` (2540 строк) → `src/hooks/{usePersistenceEngine.ts, useGeneratedDocsActions.ts, useObligationActions.ts}` и `src/components/app/{RecoveryBanner.tsx, AppConfirmDialogs.tsx}`.
-- **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`, 6 004 447 байт), добавлен `RecoveryBanner.test.ts` (5 тестов); `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.
+- **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`, 6 004 482 байт), добавлен `RecoveryBanner.test.ts` (5 тестов); `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.
 

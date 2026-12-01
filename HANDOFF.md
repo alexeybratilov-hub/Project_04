@@ -460,7 +460,7 @@ ative/Program.cs (ключ --layout-check).
    - `src/components/DataGrid.tsx` (3600 → 2929 строк): вынесены `src/components/datagrid/{dataGridCellUtils.ts, DataGridToolbar.tsx, DataGridPagination.tsx, DataGridDialogs.tsx}`.
    - `src/App.tsx` (3951 → 2540 строк): вынесены хуки `src/hooks/{usePersistenceEngine.ts, useGeneratedDocsActions.ts, useObligationActions.ts}` и UI-компоненты `src/components/app/{RecoveryBanner.tsx, AppConfirmDialogs.tsx}` с сохранением всех инвариантов (`masterJumpAttempts`, очереди записи, каскадов и очистки `snoozedNotificationKeys`).
 4. **Пересборка артефактов и тесты:**
-   - Выполнен `python3 build_native_windows.py --skip-native`: пересобраны `dist-offline/` (`bundle.js` + `bundle.css`), однофайловый `public/app.html` (`6 004 447` байт) и `dist/` + PWA (`sw.js`).
+   - Выполнен `python3 build_native_windows.py --skip-native`: пересобраны `dist-offline/` (`bundle.js` + `bundle.css`), однофайловый `public/app.html` (`6 004 482` байт) и `dist/` + PWA (`sw.js`).
    - Добавлен `src/components/__tests__/RecoveryBanner.test.ts` (5 SSR-тестов на `RecoveryBanner` и `AppConfirmDialogs`).
 
 **Фактические проверки (2026-11-30):**
