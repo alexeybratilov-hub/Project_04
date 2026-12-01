@@ -115,3 +115,10 @@ educed)*
   - **P2**: согласованность Liquid Glass (`.lg-bar-blur` в `reduced`, компактные `rounded-md` чипы), портальный поисковый `RelationCombobox`, индикатор дубликатов мастер-ключей (`дубль`), мемоизация отображения сроков и инспект узких ячеек, чистка дублирующего base64-кода в `NormativeDocsModal`.
   - **P3**: очистка `snoozedNotificationKeys` при удалении строк, вкладок и юрлиц; актуализация встроенной справки `HelpModal` и проектной документации.
   - Проверки: `tsc --noEmit` — 0 ошибок, `vite build` — успешно, `npx vitest run --pool=threads` — **334/334 теста (34 файла)**.
+
+- **Этап 15. Защита вкладок `web-preview`, политика бэкапов и модульная декомпозиция** *(выполнено 2026-11-30)*
+  - **Межвкладочная защита `web-preview` (`storageService.ts`, `usePersistenceEngine.ts`, `RecoveryBanner.tsx`)**: добавлена детекция параллельных правок `localStorage` (`WEB_REVISION_KEY`, `BroadcastChannel` + `storage`-события, код `WEB_TAB_CONFLICT`) с баннером выбора перезагрузки или принудительной перезаписи.
+  - **Выравнивание паролей шифрованных бэкапов**: минимум 6 символов в `encryptDatabaseBackup` и `BackupModal.tsx` (`MIN_BACKUP_PASSPHRASE_LENGTH = 6`) с сохранением расшифровки ранее созданных архивов.
+  - **Декомпозиция крупных модулей без изменения публичного API**: `deadlineService.ts` → `src/services/deadline/*`, `DataGrid.tsx` → `src/components/datagrid/*`, `App.tsx` → `src/hooks/{usePersistenceEngine, useGeneratedDocsActions, useObligationActions}.ts` + `src/components/app/{RecoveryBanner, AppConfirmDialogs}.tsx`.
+  - **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`), добавлен `RecoveryBanner.test.ts`; итог — `tsc --noEmit` 0 ошибок, `vite build` OK, `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**.
+

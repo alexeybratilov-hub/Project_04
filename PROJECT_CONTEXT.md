@@ -23,7 +23,7 @@
    - Обработка ошибок диска/USB (включая извлечение флешки) с отображением явного баннера ошибки сохранения в `App.tsx` и `TitleBar.tsx`.
    - Heartbeat (`/api/heartbeat`) и автоматическое завершение процесса при закрытии браузера (`/api/shutdown` + grace timeout).
 2. **`web-preview` (обычный браузер / dev-сервер / PWA)**:
-   - Хранение в `localStorage` с обработкой `QuotaExceededError` и явной индикацией режима в интерфейсе.
+   - Хранение в `localStorage` с обработкой `QuotaExceededError`, явной индикацией режима в интерфейсе и межвкладочным обнаружением конфликтов записи (`WEB_REVISION_KEY` + `BroadcastChannel` + `storage`-события, статус `WEB_TAB_CONFLICT` с `RecoveryBanner`).
 
 ---
 
@@ -78,15 +78,16 @@
 - `documentGenerator.ts` + `documentGenerator.test.ts` — подстановка тегов юрлица и таблиц, экспорт `.docx` и кириллических `.pdf`, групповые документы с разметкой `[ТАБЛИЦА]...[/ТАБЛИЦА]`.
 - `zipExportService.ts` — сборка `.zip`-архивов пакетов документов с санитизацией и дедупликацией путей.
 - `gitReadinessService.ts` + `gitReadinessService.test.ts` — оценка готовности к проверке ГИТ по 9 категориям (100 баллов), ранжирование пробелов и экспорт отчёта в DOCX/PDF/XLSX.
-- `deadlineService.ts` + `deadlineService.test.ts` — расчёт сроков, рабочие дни, производственный календарь РФ (`RF_PRODUCTION_CALENDAR_2026`/`2027`), дедупликация/snooze уведомлений и очистка `snoozedNotificationKeys` при удалении строк/вкладок/юрлиц.
+- `deadlineService.ts` + `src/services/deadline/*` (`types.ts`, `calendar.ts`, `cellEvaluation.ts`, `columnConversion.ts`, `notifications.ts`) + `deadlineService.test.ts` — расчёт сроков, рабочие дни, производственный календарь РФ (`RF_PRODUCTION_CALENDAR_2026`/`2027`), дедупликация/snooze уведомлений и очистка `snoozedNotificationKeys` при удалении строк/вкладок/юрлиц.
 - `documentStorageService.ts` + `documentStorageService.test.ts` — единый дисковый слой для шаблонов (`templates/`) и документов (`documents/` + `АРХИВ/`) поверх `workspaceFolderService` (`file-handle`) и `localApiClient` (`native-fs`).
 - `generatedDocsService.ts` + `generatedDocsService.test.ts` — регистрация сформированных документов, автоматическая архивация дублей в `<Категория>/АРХИВ/<дд.мм.гггг>/`.
 - `ollamaService.ts` + `llmProviders.test.ts` — проверка подключения, обезличивание ПДн (152-ФЗ) с локальной ре-гидратацией ответа и генерация по 4 форматам (`ollama`, `openai`, `anthropic`, `gemini`).
 - `portablePackageService.ts` + `portablePackageService.test.ts` — экспорт портативного комплекта и HTML/DOCX вспомогательные функции.
 
-### Интерфейс (`src/components/` и `src/components/ui/`)
-- Главная оболочка: `App.tsx`, `TitleBar.tsx`, `MenuBar.tsx`, `TabBar.tsx`, `StatusBar.tsx`.
-- Таблица и навигация по связям: `DataGrid.tsx` (`sticky left` + `sticky right-0` действия, быстрые фильтры сроков/битых связей, клавиатурная навигация `Tab`/`Shift+Tab`, просмотр длинных и узких ячеек, индикация дублей мастер-ключей, безопасный `boolean` и `'link'`), `RelationCombobox.tsx` (портальный поисковый выбор значений мастера), `ImportHintCard.tsx`, `MasterJumpDialog.tsx`.
+### Хуки и интерфейс (`src/hooks/`, `src/components/`, `src/components/ui/`)
+- Хуки приложения (`src/hooks/`): `usePersistenceEngine.ts` (очередь записи, heartbeat, кросс-вкладочная синхронизация `web-preview`, File System Access API), `useGeneratedDocsActions.ts` (сериализованный реестр и архивация документов), `useObligationActions.ts` (модули, события жизненного цикла, карточка работника, пакетная генерация/ZIP).
+- Главная оболочка: `App.tsx`, `src/components/app/{RecoveryBanner.tsx, AppConfirmDialogs.tsx}`, `TitleBar.tsx`, `MenuBar.tsx`, `TabBar.tsx`, `StatusBar.tsx`.
+- Таблица и навигация по связям: `DataGrid.tsx` + `src/components/datagrid/{dataGridCellUtils.ts, DataGridToolbar.tsx, DataGridPagination.tsx, DataGridDialogs.tsx}` (`sticky left` + `sticky right-0` действия, быстрые фильтры сроков/битых связей, клавиатурная навигация `Tab`/`Shift+Tab`, просмотр длинных и узких ячеек, индикация дублей мастер-ключей, безопасный `boolean` и `'link'`), `RelationCombobox.tsx` (портальный поисковый выбор значений мастера), `ImportHintCard.tsx`, `MasterJumpDialog.tsx`.
 - Дизайн-система (`src/components/ui/`): `AppModal.tsx`, `AppButton.tsx`, `AppInput.tsx`, `FormField.tsx`, `InlineConfirm.tsx`, `StatusBanner.tsx`, `ConfirmDialog.tsx`, `ToastProvider.tsx`, `ErrorBoundary.tsx`, `modalStack.ts`, `zIndex.ts`. Все 14 модальных окон (плюс `MasterJumpDialog` и `TagCatalogDrawer` как оверлеи) унифицированы на этих примитивах с поддержкой focus-trap, LIFO `Escape` и `dirty-guard`; `FormField` сам связывает label с контролом (`useId` + `aria-describedby`).
 - Модальные окна управления структурой и данными:
   - `LegalEntityModal.tsx` — карточка юрлица (создание, редактирование 13 реквизитов, клонирование).
@@ -100,16 +101,16 @@
 
 ## 3. Текущий статус
 
-Функционально реализованы задачи `T-01`–`T-50` (включая «Контроль сроков» и перенос БД), модульный трек `M-01`–`M-12`, дизайн-трек `D-1`–`D-5` (веб-интерфейс и модалки/таблицы доведены в рамках цикла P0–P3), продуктовый/ИБ-пакет `P-01`–`P-06` и улучшения P0–P3 (2026-11-29). Актуальная проверка (2026-11-29): **334 теста в 34 файлах** (`npx vitest run --pool=threads`), `tsc --noEmit` — 0 ошибок при `strict: true`, `vite build` проходит.
+Функционально реализованы задачи `T-01`–`T-50` (включая «Контроль сроков» и перенос БД), модульный трек `M-01`–`M-12`, дизайн-трек `D-1`–`D-5` (веб-интерфейс и модалки/таблицы доведены в рамках цикла P0–P3), продуктовый/ИБ-пакет `P-01`–`P-06`, улучшения P0–P3 (2026-11-29), а также защита вкладок `web-preview`, выравнивание пароля бэкапов и модульная декомпозиция `deadlineService`/`DataGrid`/`App` (2026-11-30). Актуальная проверка (2026-11-30): **341 тест в 35 файлах** (`npx vitest run --pool=threads`), `tsc --noEmit` — 0 ошибок при `strict: true`, `vite build` и `build_native_windows.py --skip-native` (`dist/`, `dist-offline/`, `public/app.html`) проходят.
 
 Стартовый (web) бандл ≈ 1.35 МБ (≈ 390 КБ gzip); шрифты PDF (`cyrillicFont`, 1.96 МБ) и `jspdf`/`docx` вынесены в отдельные ленивые чанки.
 
 **Портативный сценарий (2026-11-27):** нативный клиент — `ОТ-База.exe` (≈258 КБ, `anycpu`) — переносится на флешке и запускается на любом ПК с Windows 10/11 без установки, прав администратора и интернета. Все данные, документы и бэкапы лежат рядом с EXE; при запрете записи — резервная папка с предупреждением. Основной функционал (сроки, нормативка, списки, шаблоны, импорт/экспорт Excel и CSV) работает без ИИ и без сети. Проверки: `--selftest` 77/77, `--portable-check` exit 0, `--layout-check` 0 нарушений.
 
 Оставшиеся незакрытые пункты:
-1. **Windows-релиз**: `OT-Baza.exe` / `OT-Baza-Windows.zip` не собираются в headless Linux (нет MinGW-w64) и намеренно **не хранятся в git**; для включения правок веб-клиента P0–P3 в оффлайн/десктопную поставку нужно пересобрать `public/app.html` и лаунчеры на Windows (`build_native_windows.py` / `build_desktop_exe.ps1` / `build_web_exe.ps1`).
-2. **UX/UI Redesign `D-6`**: живая браузерная матрица 18 комбинаций (`1920×1080`, `1600×900`, `1366×768` × `100%/125%/150%` × `light/dark`) и проверка диалога `File System Access` после доработок P0–P3 не выполнялись в текущей среде.
-3. **Крупные модули**: `App.tsx` (3914 строк), `DataGrid.tsx` (3599 строк), `deadlineService.ts` (2735 строк) — кандидаты на дальнейшую декомпозицию.
+1. **Windows-релиз**: `OT-Baza.exe` / `OT-Baza-Windows.zip` не собираются в headless Linux (нет MinGW-w64) и намеренно **не хранятся в git**; актуальный однофайловый `public/app.html` уже пересобран (`build_native_windows.py --skip-native`), а компиляцию нативных бинарников `.exe` / `.zip` нужно выполнять на Windows (`build_native_windows.py` / `build_desktop_exe.ps1` / `build_web_exe.ps1`).
+2. **UX/UI Redesign `D-6`**: живая браузерная матрица 18 комбинаций (`1920×1080`, `1600×900`, `1366×768` × `100%/125%/150%` × `light/dark`) и проверка диалога `File System Access` после доработок не выполнялись в headless-среде.
+3. **Крупные модули (обновлено 2026-11-30)**: `deadlineService.ts` (5 строк), `DataGrid.tsx` (2929 строк) и `App.tsx` (2540 строк) декомпозированы на профильные подмодули/хуки; `DashboardView.tsx` (1030 строк) остаётся цельным bento-экраном без необходимости принудительного дробления.
 
 ---
 
@@ -117,7 +118,7 @@
 
 ```bash
 pnpm lint                          # tsc --noEmit (strict)
-pnpm test                          # vitest run (334 теста, 34 файла; в песочнице: npx vitest run --pool=threads)
+pnpm test                          # vitest run (341 тест, 35 файлов; в песочнице: npx vitest run --pool=threads)
 pnpm build                         # vite build (dist/ + PWA)
 pnpm check                         # lint + test + build
 
@@ -260,3 +261,16 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
 - **Скролл модалок, навигация и визуальная согласованность (`AppModal`, `index.css`, `TitleBar`, `TabBar`, `StatusBar`, `Sidebar`, `DashboardView`, `NormativeDocsModal`)**: устранены вложенные скроллы в `bodyScroll`-модалках, синхронизированы переходы `Sidebar`/`DashboardView`, добавлен `.lg-bar-blur` для полного отключения blur на панелях в режиме `reduced`, статические бейджи-пилюли приведены к компактным чипам `rounded-md`, удалены локальные дубли base64-функций в `NormativeDocsModal`.
 - **Очистка `snoozedNotificationKeys` и справка (`deadlineService.ts`, `App.tsx`, `HelpModal.tsx`)**: удаление строк (`executeRowDelete`), вкладок (`confirmExecuteDeleteTab`) и юрлиц (`handleDeleteEntity`) очищает соответствующие ключи уведомлений; обновлена пользовательская справка.
 - **Проверки**: `npx vitest run --pool=threads` — **334/334 теста (34 файла)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.
+
+---
+
+## 13. Защита вкладок `web-preview`, политика паролей бэкапа и модульная декомпозиция (2026-11-30)
+
+- **Кросс-вкладочная защита `web-preview` (`storageService.ts`, `usePersistenceEngine.ts`, `RecoveryBanner.tsx`)**: монотонный счётчик ревизий `ot_base_database_rev_v1` + `BroadcastChannel` + `storage`-события предотвращают тихую перезапись `localStorage` при открытии базы в двух вкладках браузера; при рассинхроне выдаётся `WEB_TAB_CONFLICT` с баннером выбора «Загрузить актуальную версию» или «Перезаписать принудительно».
+- **Парольная политика бэкапов (`storageService.ts`, `BackupModal.tsx`)**: константа `MIN_BACKUP_PASSPHRASE_LENGTH = 6` объединена для UI и крипто-сервиса при полной обратной совместимости чтения старых архивов (`decryptDatabaseBackup`).
+- **Декомпозиция при неизменном внешнем API**:
+  - `src/services/deadlineService.ts` (5 строк) → `src/services/deadline/{types.ts, calendar.ts, cellEvaluation.ts, columnConversion.ts, notifications.ts}`.
+  - `src/components/DataGrid.tsx` (2929 строк) → `src/components/datagrid/{dataGridCellUtils.ts, DataGridToolbar.tsx, DataGridPagination.tsx, DataGridDialogs.tsx}`.
+  - `src/App.tsx` (2540 строк) → `src/hooks/{usePersistenceEngine.ts, useGeneratedDocsActions.ts, useObligationActions.ts}` и `src/components/app/{RecoveryBanner.tsx, AppConfirmDialogs.tsx}`.
+- **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`, 6 004 447 байт), добавлен `RecoveryBanner.test.ts` (5 тестов); `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.
+

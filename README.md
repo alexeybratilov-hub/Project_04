@@ -34,7 +34,7 @@ pnpm preview      # http://localhost:4173
 
 ```bash
 pnpm lint         # tsc --noEmit (strict)
-pnpm test         # vitest run (334 теста, 34 файла; в ограниченной среде: npx vitest run --pool=threads)
+pnpm test         # vitest run (341 тест, 35 файлов; в ограниченной среде: npx vitest run --pool=threads)
 pnpm build        # vite build
 pnpm check        # lint + test + build
 ```
@@ -57,15 +57,16 @@ python build_native_windows.py
 
 ```
 src/
-  App.tsx                 — оболочка: состояние БД, вкладки, сохранение, модалки
-  components/             — UI (DataGrid, RelationCombobox, DashboardView,
-                            EmployeesView, AuditLogModal, модалки,
-                            MenuBar/TabBar/StatusBar, ui/*)
+  App.tsx                 — оболочка: состояние БД, вкладки, модалки, композиция хуков
+  hooks/                  — usePersistenceEngine, useGeneratedDocsActions, useObligationActions
+  components/             — UI (DataGrid + datagrid/*, app/RecoveryBanner & AppConfirmDialogs,
+                            RelationCombobox, DashboardView, EmployeesView,
+                            AuditLogModal, модалки, MenuBar/TabBar/StatusBar, ui/*)
   services/               — storageService, documentStorageService,
                             workspaceFolderService, integrityService, excelService,
                             ooxmlWorkbookService, zipExportService,
                             gitReadinessService, documentGenerator,
-                            deadlineService, obligationService, localApiClient…
+                            deadlineService + deadline/*, obligationService, localApiClient…
   data/                   — встроенные шаблоны, нормативные акты, справочник
                             29н/766н (occupationNorms), шрифт для PDF
   types/database.ts       — модель данных (DatabaseState, LegalEntity, Tab,
