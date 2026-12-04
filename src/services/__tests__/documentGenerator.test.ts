@@ -85,17 +85,25 @@ describe('documentGenerator', () => {
     );
   });
 
-  it('generates a valid PDF with embedded Cyrillic DejaVuSans font', async () => {
-    const blob = await documentGenerator.generatePdf(
+  it('generates a valid DOCX with Cyrillic content (headings and body paragraphs)', async () => {
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const blob = await documentGenerator.generateDocx(
       'ПРИКАЗ № 1',
-      'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «БЕТА-СТРОЙ»\nПровести вводный инструктаж по охране труда для работника Иванов Иван Иванович.'
+      'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «БЕТА-СТРОЙ»\nПровести вводный инструктаж по охране труда для работника Иванов Иван Иванович (раздел № 1, подъёмник).'
     );
 
     expect(blob).toBeInstanceOf(Blob);
-    expect(blob.size).toBeGreaterThan(10_000); // Font bytes + PDF structure
+    expect(blob.size).toBeGreaterThan(2_000);
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    const header = new TextDecoder('ascii').decode(bytes.slice(0, 5));
-    expect(header).toBe('%PDF-');
+    expect(bytes[0]).toBe(0x50); // 'P'
+    expect(bytes[1]).toBe(0x4b); // 'K' (ZIP/OOXML container)
+
+    const unpacked = unzipSync(bytes);
+    expect(unpacked['[Content_Types].xml']).toBeDefined();
+    expect(unpacked['word/document.xml']).toBeDefined();
+    const docXml = strFromU8(unpacked['word/document.xml']);
+    expect(docXml).toContain('ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «БЕТА-СТРОЙ»');
+    expect(docXml).toContain('Провести вводный инструктаж по охране труда для работника Иванов Иван Иванович (раздел № 1, подъёмник).');
   });
 
   it('resolves built-in templates with zero hardcoded Promtehservis defaults', () => {
@@ -404,7 +412,7 @@ describe('documentGenerator', () => {
     expect(report.errors[1].reason).toMatch(/Отсутствует значение/i);
   });
 
-  it('T-36 + T-44: reports unknown tags, isolates unexpected save exceptions, and blocks PDF export for native DOCX templates', async () => {
+  it('T-36 + T-44: reports unknown tags and isolates unexpected save exceptions during batch DOCX generation', async () => {
     const { strToU8, zipSync } = await import('fflate');
     const docxBuffer = new Uint8Array(
       zipSync({
@@ -428,29 +436,7 @@ describe('documentGenerator', () => {
 
     const tags: Tag[] = [{ id: 't_fio', name: '{ФИО}', tabId: 't1', columnId: 'c1' }];
 
-    // 1. PDF must be rejected explicitly for templateType === 'docx'
-    await expect(
-      documentGenerator.executeBatchGeneration({
-        template: {
-          id: 'tpl_d',
-          name: 'DOCX',
-          tabId: 't1',
-          templateType: 'docx',
-          fileName: 'a.docx',
-          namingPattern: '{ФИО}.docx',
-          contentTemplate: ''
-        },
-        format: 'pdf',
-        rowsToProcess: tab.rows,
-        boundTab: tab,
-        allTabs: [tab],
-        tags,
-        docxSourceBuffer: docxBuffer,
-        onSaveDocument: async () => undefined
-      })
-    ).rejects.toThrow(/PDF не поддерживается/i);
-
-    // 2. Unexpected save throw on row 2 must NOT abort row 3
+    // 1. Unexpected save throw on row 2 must NOT abort row 3
     const savedNames: string[] = [];
     const ioReport = await documentGenerator.executeBatchGeneration({
       template: {
@@ -483,7 +469,7 @@ describe('documentGenerator', () => {
       reason: 'Диск переполнен'
     });
 
-    // 3. Unknown tag in text template fails row cleanly with exact tag name
+    // 2. Unknown tag in text template fails row cleanly with exact tag name
     const unknownTagReport = await documentGenerator.executeBatchGeneration({
       template: {
         id: 'tpl_txt',
@@ -506,7 +492,7 @@ describe('documentGenerator', () => {
     expect(unknownTagReport.errors[0].reason).toContain('Неизвестные теги');
   });
 
-  it('T-46: resolves deadline_control tags in text, DOCX, PDF, and TagCatalog without [object Object] and keeps row identifier parity', async () => {
+  it('T-46: resolves deadline_control tags in text, DOCX, and TagCatalog without [object Object] and keeps row identifier parity', async () => {
     const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
     const { docxTemplateService } = await import('../docxTemplateService');
     const { resolveSafeRowIdentifier } = await import('../deadlineService');
@@ -597,7 +583,7 @@ describe('documentGenerator', () => {
     expect(resolvedManualWithEmpty.text).toBe('Сотрудник: Петров П. П., МО до 20.04.2026, вводный: ');
     expect(resolvedManualWithEmpty.emptyRowTags).toEqual(['{Вводный_инструктаж}']);
 
-    // 3. Native DOCX template substitution & PDF generation
+    // 3. Native DOCX template substitution & plain-text DOCX generation
     const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
@@ -633,8 +619,10 @@ describe('documentGenerator', () => {
     expect(renderedXml).toContain('Петров П. П.: следующий МО 20.04.2026');
     expect(renderedXml).not.toContain('[object Object]');
 
-    const pdfBlob = await documentGenerator.generatePdf('Направление', resolvedAuto.text);
-    expect(pdfBlob.size).toBeGreaterThan(10_000);
+    const generatedDocxBlob = await documentGenerator.generateDocx('Направление', resolvedAuto.text);
+    const generatedDocxFiles = unzipSync(new Uint8Array(await generatedDocxBlob.arrayBuffer()));
+    const generatedDocxXml = strFromU8(generatedDocxFiles['word/document.xml']);
+    expect(generatedDocxXml).toContain('Сотрудник: Иванов И. И., МО до 01.05.2026, вводный: 10.01.2025');
 
     // 4. TagCatalog must show formatted date examples, never [object Object]
     const catalog = docxTemplateService.buildTagCatalog(dlTab, [dlTab], tags, TEST_PROFILE, dlTab.rows[0]);
@@ -644,7 +632,7 @@ describe('documentGenerator', () => {
     expect(userTagsSection.items.find((i) => i.tag === '{Дата_следующего_МО}')?.exampleValue).toBe('01.05.2026');
   });
 
-  it('Item 3: packages multiple files into ZIP with path sanitization and deduplication, and renders group protocols in DOCX & PDF', async () => {
+  it('Item 3: packages multiple files into ZIP with path sanitization and deduplication, and renders group protocols in DOCX', async () => {
     const { unzipSync, strFromU8 } = await import('fflate');
     const { packageFilesAsZip } = await import('../zipExportService');
     const { BUILT_IN_TEMPLATES } = await import('../../data/builtInTemplates');
@@ -653,18 +641,18 @@ describe('documentGenerator', () => {
     const zipBlob = await packageFilesAsZip([
       { name: '../Приказы/Приказ_Иванов.docx', data: 'doc-1' },
       { name: 'Приказы/Приказ_Иванов.docx', data: 'doc-2' },
-      { name: 'Медосмотры/МО:Петров?.pdf', data: 'pdf-1' }
+      { name: 'Медосмотры/МО:Петров?.docx', data: 'doc-3' }
     ]);
     const unpacked = unzipSync(new Uint8Array(await zipBlob.arrayBuffer()));
     expect(Object.keys(unpacked).sort()).toEqual([
-      'Медосмотры/МО_Петров_.pdf',
+      'Медосмотры/МО_Петров_.docx',
       'Приказы/Приказ_Иванов (2).docx',
       'Приказы/Приказ_Иванов.docx'
     ]);
     expect(strFromU8(unpacked['Приказы/Приказ_Иванов.docx'])).toBe('doc-1');
     expect(strFromU8(unpacked['Приказы/Приказ_Иванов (2).docx'])).toBe('doc-2');
 
-    // 2. Group protocol template expansion & structured Word table + PDF generation
+    // 2. Group protocol template expansion & structured Word table DOCX generation
     const entity = INITIAL_DATABASE_STATE.entities[0];
     const instTab = entity.tabs.find((t) => t.id === 'tab_instructions')!;
     const groupTpl = BUILT_IN_TEMPLATES.find((t) => t.id === 'tpl_group_protocol_knowledge')!;
@@ -689,8 +677,5 @@ describe('documentGenerator', () => {
     expect(docxXml).toContain('<w:tbl>');
     expect(docxXml).toContain('Иванов Сергей Петрович');
     expect(docxXml).toContain('Смирнов Алексей Викторович');
-
-    const groupPdfBlob = await documentGenerator.generateGroupPdf(groupTpl.name, groupRes.markup);
-    expect(groupPdfBlob.size).toBeGreaterThan(10_000);
   });
 });

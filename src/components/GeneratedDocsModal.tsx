@@ -317,7 +317,7 @@ export const GeneratedDocsModal: React.FC<GeneratedDocsModalProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
-                {(['all', 'docx', 'pdf'] as const).map((fmt) => (
+                {(['all', 'docx', ...(generatedDocs.some((d) => d.format === 'pdf') ? (['pdf'] as const) : [])] as const).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
@@ -372,7 +372,7 @@ export const GeneratedDocsModal: React.FC<GeneratedDocsModalProps> = ({
                         : 'По выбранному фильтру актуальных документов не найдено.'}
                     </p>
                     <p className="text-[11px]">
-                      Сформируйте приказ, инструкцию или направление в формате Word (.docx) или PDF — документ автоматически появится здесь.
+                      Сформируйте приказ, инструкцию или направление в формате Word (.docx) — документ автоматически появится здесь.
                     </p>
                   </div>
                 ) : (

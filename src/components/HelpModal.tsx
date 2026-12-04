@@ -101,7 +101,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
             <span>4. Шаблоны, пакеты документов и LLM-провайдеры</span>
           </h3>
           <p>
-            Формирование приказов, инструкций и направлений в Word (<code className="font-mono">.docx</code>) и PDF по тегам работает автономно через «Шаблоны», загрузку собственных <code className="font-mono">.docx</code>-бланков и пакетный выпуск по обязательствам сотрудника. Готовые файлы каталогизируются в «Сгенерированные документы» с автоархивацией повторных версий в <code className="font-mono">АРХИВ/дд.мм.гггг</code>. Дополнительно в меню «LLM-Сервер» можно подключить локальный сервер (Ollama, LM Studio, vLLM) или облачный API (OpenAI, Claude, Gemini, DeepSeek, OpenRouter, Groq).
+            Формирование приказов, инструкций и направлений в Word (<code className="font-mono">.docx</code>) по тегам работает автономно через «Шаблоны», загрузку собственных <code className="font-mono">.docx</code>-бланков и пакетный выпуск по обязательствам сотрудника. Готовые файлы каталогизируются в «Сгенерированные документы» с автоархивацией повторных версий в <code className="font-mono">АРХИВ/дд.мм.гггг</code>. Дополнительно в меню «LLM-Сервер» можно подключить локальный сервер (Ollama, LM Studio, vLLM) или облачный API (OpenAI, Claude, Gemini, DeepSeek, OpenRouter, Groq).
           </p>
         </div>
 

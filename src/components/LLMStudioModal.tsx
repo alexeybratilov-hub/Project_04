@@ -32,7 +32,7 @@ export interface RecordGeneratedDocPayload {
   title: string;
   fileName: string;
   category: string;
-  format: 'docx' | 'pdf';
+  format: 'docx';
   blob: Blob;
   sourceTabName?: string;
   sourceTabId?: string;
@@ -336,7 +336,7 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
     }
   };
 
-  const buildDocFileName = (ext: 'docx' | 'pdf') => {
+  const buildDocFileName = (ext: 'docx') => {
     const cleanTitle = (effectiveDocType || 'Документ_ОТ').replace(/[/\\?%*:|"<>]/g, '_').trim();
     const rowLabel = targetRow
       ? String(targetRow.emp_fio || targetRow.pos_title || targetRow.fac_name || '').trim()
@@ -368,31 +368,6 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
       await documentGenerator.saveAndDownloadBlob(blob, filename, true);
     }
     showToast(`DOCX «${filename}» сохранен в категорию «${category}»`, 'success');
-  };
-
-  const handleDownloadPdf = async () => {
-    if (!generatedText) return;
-    const title = effectiveDocType || 'Документ_ОТ';
-    const filename = buildDocFileName('pdf');
-    const blob = await documentGenerator.generatePdf(title, generatedText);
-    const category = inferDocumentCategory(title, currentTab.name);
-    if (onRecordGeneratedDoc) {
-      await onRecordGeneratedDoc({
-        title,
-        fileName: filename,
-        category,
-        format: 'pdf',
-        blob,
-        sourceTabName: currentTab.name,
-        sourceTabId: currentTab.id,
-        rowIdentifier: targetRow
-          ? String(targetRow.emp_fio || targetRow.pos_title || targetRow.id)
-          : undefined
-      });
-    } else {
-      await documentGenerator.saveAndDownloadBlob(blob, filename, true);
-    }
-    showToast(`PDF «${filename}» сохранен в категорию «${category}»`, 'success');
   };
 
   const getLogFullText = (log: LLMGenerationLog): string =>
@@ -737,7 +712,7 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
               <textarea
                 value={generatedText}
                 onChange={(e) => setGeneratedText(e.target.value)}
-                placeholder="Здесь появится готовый документ. Вы сможете отредактировать любые пункты перед сохранением в Word или PDF."
+                placeholder="Здесь появится готовый документ. Вы сможете отредактировать любые пункты перед сохранением в Word (.docx)."
                 className="flex-1 w-full p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-serif text-slate-800 dark:text-slate-200 text-xs leading-relaxed resize-none focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
               />
 
@@ -781,15 +756,6 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
                     icon={<Download className="w-3.5 h-3.5" />}
                   >
                     Сохранить DOCX
-                  </AppButton>
-                  <AppButton
-                    variant="danger"
-                    size="md"
-                    disabled={!generatedText}
-                    onClick={handleDownloadPdf}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                  >
-                    Сохранить PDF
                   </AppButton>
                 </div>
               </div>
@@ -1071,7 +1037,7 @@ export const LLMStudioModal: React.FC<LLMStudioModalProps> = ({
                   {currentPreset.setupHint}
                 </p>
                 <p className="text-slate-600 dark:text-slate-400 text-[11px] pt-1 border-t border-slate-200 dark:border-slate-700">
-                  Обратите внимание: если LLM не подключена, вы по-прежнему можете формировать все приказы, инструкции и протоколы в Word (.docx) и PDF через кнопку <strong>«Шаблоны»</strong> — данные из таблиц подставляются по тегам напрямую.
+                  Обратите внимание: если LLM не подключена, вы по-прежнему можете формировать все приказы, инструкции и протоколы в Word (.docx) через кнопку <strong>«Шаблоны»</strong> — данные из таблиц подставляются по тегам напрямую.
                 </p>
               </div>
             </div>

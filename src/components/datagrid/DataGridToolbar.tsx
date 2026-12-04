@@ -242,7 +242,7 @@ export const DataGridToolbar: React.FC<DataGridToolbarProps> = ({
             type="button"
             onClick={() => onOpenTemplates(selectedRowIds.size > 0 ? Array.from(selectedRowIds) : undefined)}
             className="flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-            title="Шаблоны, привязанные к этой таблице (DOCX и PDF)"
+            title="Шаблоны, привязанные к этой таблице (.DOCX)"
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>Шаблоны</span>

@@ -1287,10 +1287,13 @@ static DWORD WINAPI ClientThreadMain(SOCKET s) {
         BOOL tokenOk = ConstTimeEquals(tokenHdr, g_token);
         if (!tokenOk && strcmp(path, "/api/shutdown") == 0 && strncmp(query, "token=", 6) == 0) {
             char qToken[128] = {0};
-            snprintf(qToken, sizeof(qToken), "%s", query + 6);
-            char* amp = strchr(qToken, '&');
-            if (amp) *amp = '\0';
-            tokenOk = ConstTimeEquals(qToken, g_token);
+            const char* tokStart = query + 6;
+            size_t tokLen = strcspn(tokStart, "&");
+            if (tokLen > 0 && tokLen < sizeof(qToken)) {
+                memcpy(qToken, tokStart, tokLen);
+                qToken[tokLen] = '\0';
+                tokenOk = ConstTimeEquals(qToken, g_token);
+            }
         }
         if (!tokenOk) {
             SendJsonError(s, 401, "Unauthorized", "INVALID_TOKEN", "Missing or invalid X-OT-Token", FALSE);

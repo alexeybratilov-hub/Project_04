@@ -8,29 +8,6 @@ import {
   DocxTagResolveOutcome
 } from './docxTemplateService';
 
-export interface GeneratedDocumentResult {
-  fileName: string;
-  docxBlob: Blob;
-  pdfBlob: Blob;
-  textPreview: string;
-}
-
-interface FontRegistrar {
-  addFileToVFS(fileName: string, data: string): void;
-  addFont(fileName: string, fontFamily: string, fontStyle: string): void;
-}
-
-function registerCyrillicFonts(
-  doc: FontRegistrar,
-  regularB64: string,
-  boldB64: string
-): void {
-  doc.addFileToVFS('DejaVuSans.ttf', regularB64);
-  doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
-  doc.addFileToVFS('DejaVuSans-Bold.ttf', boldB64);
-  doc.addFont('DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold');
-}
-
 export interface TemplateResolutionIssue {
   type: 'ambiguous' | 'not_found' | 'no_relations' | 'broken_tag';
   tagName: string;
@@ -66,7 +43,7 @@ export interface BatchGenerationReport {
   templateId: string;
   templateName: string;
   templateType: 'text' | 'docx';
-  format: 'docx' | 'pdf';
+  format: 'docx';
   createdAt: string;
   totalCount: number;
   successCount: number;
@@ -472,7 +449,7 @@ export const documentGenerator = {
 
   /**
    * Resolve a consolidated group document (protocol / sign-off sheet) over multiple rows.
-   * Expands `{#Строки}...{/Строки}` for every row and keeps `[ТАБЛИЦА]...[/ТАБЛИЦА]` delimiters for DOCX/PDF tables.
+   * Expands `{#Строки}...{/Строки}` for every row and keeps `[ТАБЛИЦА]...[/ТАБЛИЦА]` delimiters for DOCX tables.
    */
   resolveGroupTemplateDetailed(
     templateContent: string,
@@ -604,7 +581,7 @@ export const documentGenerator = {
     currentTab: Tab,
     allTabs: Tab[],
     tags: Tag[],
-    extension: 'docx' | 'pdf',
+    extension: 'docx' = 'docx',
     entityProfile?: LegalEntityProfile,
     options?: { holidays?: string[]; todayIso?: string; eventDateIso?: string }
   ): string {
@@ -685,7 +662,7 @@ export const documentGenerator = {
    */
   async executeBatchGeneration(options: {
     template: DocumentTemplate;
-    format: 'docx' | 'pdf';
+    format?: 'docx';
     rowsToProcess: Row[];
     boundTab: Tab;
     allTabs: Tab[];
@@ -704,7 +681,7 @@ export const documentGenerator = {
   }): Promise<BatchGenerationReport> {
     const {
       template,
-      format,
+      format = 'docx',
       rowsToProcess,
       boundTab,
       allTabs,
@@ -720,12 +697,6 @@ export const documentGenerator = {
 
     const templateType: 'text' | 'docx' =
       template.templateType === 'docx' ? 'docx' : 'text';
-
-    if (templateType === 'docx' && format === 'pdf') {
-      throw new Error(
-        'Формат PDF не поддерживается для готовых DOCX-шаблонов без локального Microsoft Word / LibreOffice. Используйте генерацию .DOCX.'
-      );
-    }
 
     if (templateType === 'docx' && (!docxSourceBuffer || docxSourceBuffer.byteLength === 0)) {
       throw new Error(
@@ -868,10 +839,7 @@ export const documentGenerator = {
             continue;
           }
 
-          const blob =
-            format === 'docx'
-              ? await documentGenerator.generateDocx(template.name, resolvedBody)
-              : await documentGenerator.generatePdf(template.name, resolvedBody);
+          const blob = await documentGenerator.generateDocx(template.name, resolvedBody);
 
           await onSaveDocument({ row, fileName: safeFileName, blob });
           items.push({
@@ -1001,74 +969,6 @@ export const documentGenerator = {
     });
 
     return await Packer.toBlob(doc);
-  },
-
-  /**
-   * Generate native PDF document with embedded Cyrillic font (DejaVuSans)
-   */
-  async generatePdf(
-    _title: string,
-    resolvedText: string
-  ): Promise<Blob> {
-    // jsPDF + the embedded DejaVu fonts (~2.1 MB of base64) are only needed for PDF
-    // export, so they stay out of the initial bundle and load on first PDF generation.
-    const [jspdfModule, fonts] = await Promise.all([
-      import('jspdf'),
-      import('../data/cyrillicFont')
-    ]);
-    const JsPDF = jspdfModule.jsPDF ?? jspdfModule.default;
-
-    const doc = new JsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
-    });
-
-    registerCyrillicFonts(doc, fonts.DEJAVU_SANS_REGULAR_B64, fonts.DEJAVU_SANS_BOLD_B64);
-    doc.setFont('DejaVuSans', 'normal');
-    doc.setFontSize(10);
-
-    const marginX = 20;
-    const marginY = 20;
-    const pageWidth = 210;
-    const maxLineWidth = pageWidth - marginX * 2;
-    const pageHeight = 297;
-    let cursorY = marginY;
-
-    const lines = resolvedText.split('\n');
-
-    for (const rawLine of lines) {
-      if (cursorY > pageHeight - 20) {
-        doc.addPage();
-        cursorY = marginY;
-      }
-
-      if (!rawLine.trim()) {
-        cursorY += 4;
-        continue;
-      }
-
-      const isTitle = rawLine.trim() === rawLine.trim().toUpperCase() && rawLine.trim().length < 70;
-      if (isTitle) {
-        doc.setFont('DejaVuSans', 'bold');
-        doc.setFontSize(10.5);
-      } else {
-        doc.setFont('DejaVuSans', 'normal');
-        doc.setFontSize(9.5);
-      }
-
-      const wrapped = doc.splitTextToSize(rawLine, maxLineWidth);
-      wrapped.forEach((wLine: string) => {
-        if (cursorY > pageHeight - 20) {
-          doc.addPage();
-          cursorY = marginY;
-        }
-        doc.text(wLine, marginX, cursorY);
-        cursorY += 5;
-      });
-    }
-
-    return doc.output('blob');
   },
 
   /**
@@ -1219,106 +1119,6 @@ export const documentGenerator = {
     });
 
     return await Packer.toBlob(doc);
-  },
-
-  /**
-   * Generate a consolidated group PDF document supporting [ТАБЛИЦА]...[/ТАБЛИЦА] tables
-   */
-  async generateGroupPdf(
-    _title: string,
-    resolvedGroupMarkup: string
-  ): Promise<Blob> {
-    const [jspdfModule, fonts] = await Promise.all([
-      import('jspdf'),
-      import('../data/cyrillicFont')
-    ]);
-    const JsPDF = jspdfModule.jsPDF ?? jspdfModule.default;
-
-    const doc = new JsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
-    });
-
-    registerCyrillicFonts(doc, fonts.DEJAVU_SANS_REGULAR_B64, fonts.DEJAVU_SANS_BOLD_B64);
-    const marginX = 14;
-    const marginY = 16;
-    const pageWidth = 210;
-    const maxLineWidth = pageWidth - marginX * 2;
-    const pageHeight = 297;
-    let cursorY = marginY;
-
-    const ensurePageSpace = (neededMm: number) => {
-      if (cursorY + neededMm > pageHeight - 16) {
-        doc.addPage();
-        cursorY = marginY;
-      }
-    };
-
-    const segments = parseGroupTableSegments(resolvedGroupMarkup);
-
-    for (const seg of segments) {
-      if (seg.kind === 'text') {
-        const lines = seg.text.split('\n');
-        for (const rawLine of lines) {
-          if (!rawLine.trim()) {
-            cursorY += 3.5;
-            continue;
-          }
-          const isTitle = rawLine.trim() === rawLine.trim().toUpperCase() && rawLine.trim().length < 85;
-          doc.setFont('DejaVuSans', isTitle ? 'bold' : 'normal');
-          doc.setFontSize(isTitle ? 10 : 9);
-          const wrapped: string[] = doc.splitTextToSize(rawLine, maxLineWidth);
-          wrapped.forEach((wLine) => {
-            ensurePageSpace(5);
-            doc.text(wLine, marginX, cursorY);
-            cursorY += 4.6;
-          });
-        }
-        cursorY += 2;
-        continue;
-      }
-
-      const colCount = Math.max(1, seg.headers.length);
-      const firstColWidth = colCount > 3 ? 10 : maxLineWidth / colCount;
-      const otherColWidth = colCount > 3 ? (maxLineWidth - firstColWidth) / (colCount - 1) : firstColWidth;
-      const colWidths = seg.headers.map((_, idx) => (idx === 0 ? firstColWidth : otherColWidth));
-
-      const drawRow = (cells: string[], isHeaderRow: boolean) => {
-        doc.setFont('DejaVuSans', isHeaderRow ? 'bold' : 'normal');
-        doc.setFontSize(7.5);
-        const wrappedCells = colWidths.map((w, idx) =>
-          doc.splitTextToSize(String(cells[idx] ?? ''), Math.max(6, w - 3)) as string[]
-        );
-        const maxLines = Math.max(1, ...wrappedCells.map((arr) => arr.length));
-        const rowHeight = maxLines * 3.6 + 3;
-        ensurePageSpace(rowHeight + 2);
-
-        let x = marginX;
-        colWidths.forEach((w, idx) => {
-          if (isHeaderRow) {
-            doc.setFillColor(226, 232, 240);
-            doc.rect(x, cursorY, w, rowHeight, 'FD');
-          } else {
-            doc.rect(x, cursorY, w, rowHeight, 'S');
-          }
-          const lines = wrappedCells[idx];
-          lines.forEach((ln, lineIdx) => {
-            doc.text(ln, x + 1.5, cursorY + 3.6 + lineIdx * 3.6);
-          });
-          x += w;
-        });
-        cursorY += rowHeight;
-      };
-
-      doc.setDrawColor(100, 116, 139);
-      doc.setLineWidth(0.2);
-      drawRow(seg.headers, true);
-      seg.rows.forEach((r) => drawRow(r, false));
-      cursorY += 4;
-    }
-
-    return doc.output('blob');
   },
 
   /**

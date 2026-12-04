@@ -4,7 +4,6 @@ import {
   buildGitReadinessWorkbookSheets,
   evaluateGitReadiness,
   exportGitReadinessDocx,
-  exportGitReadinessPdf,
   formatGitReadinessGroupMarkup,
   formatGitReadinessReportText
 } from '../gitReadinessService';
@@ -162,7 +161,8 @@ describe('gitReadinessService (ГИТ inspection readiness evaluation & export)'
     expect(report.criticalCount).toBe(0);
   });
 
-  it('formats plain text and [ТАБЛИЦА] markup and builds valid XLSX, DOCX, and PDF exports', async () => {
+  it('formats plain text and [ТАБЛИЦА] markup and builds valid XLSX and DOCX exports', async () => {
+    const { unzipSync, strFromU8 } = await import('fflate');
     const db = cloneDb();
     const report = evaluateGitReadiness(db, '2026-03-01');
 
@@ -185,8 +185,9 @@ describe('gitReadinessService (ГИТ inspection readiness evaluation & export)'
 
     const docxBlob = await exportGitReadinessDocx(report, { download: false });
     expect(docxBlob.size).toBeGreaterThan(1000);
-
-    const pdfBlob = await exportGitReadinessPdf(report, { download: false });
-    expect(pdfBlob.size).toBeGreaterThan(1000);
+    const unpackedDocx = unzipSync(new Uint8Array(await docxBlob.arrayBuffer()));
+    const docxXml = strFromU8(unpackedDocx['word/document.xml']);
+    expect(docxXml).toContain('ОТЧЁТ О ГОТОВНОСТИ К ПРОВЕРКЕ ГИТ');
+    expect(docxXml).toContain(report.entityName);
   });
 });

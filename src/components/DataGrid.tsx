@@ -2777,7 +2777,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                                   type="button"
                                   onClick={() => onOpenTemplates([row.id])}
                                   className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer"
-                                  title="Шаблоны для этой строки (DOCX / PDF)"
+                                  title="Шаблоны для этой строки (.DOCX)"
                                 >
                                   <FileText className="w-3.5 h-3.5" />
                                 </button>

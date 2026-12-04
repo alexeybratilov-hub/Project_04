@@ -694,19 +694,6 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         )
       : currentTemplate?.fileName || 'document.docx';
 
-  const previewFileNamePdf =
-    currentTemplate && targetRow
-      ? documentGenerator.resolveFileName(
-          currentTemplate.namingPattern,
-          targetRow,
-          boundTab,
-          allTabs,
-          tags,
-          'pdf',
-          entityProfile
-        )
-      : (currentTemplate?.fileName || 'document').replace(/\.docx$/i, '') + '.pdf';
-
   const getRowLabel = (r: any, tabRef: Tab) => {
     const firstColVal = tabRef.columns[0] ? r[tabRef.columns[0].id] : '';
     const secondColVal = tabRef.columns[1] ? r[tabRef.columns[1].id] : '';
@@ -1106,20 +1093,12 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     showToast('Шаблон удалён', 'info');
   };
 
-  const handleGenerateSingle = async (format: 'docx' | 'pdf') => {
+  const handleGenerateSingle = async () => {
     if (!currentTemplate || !targetRow) return;
-
-    if (currentTemplate.templateType === 'docx' && format === 'pdf') {
-      showToast(
-        'PDF не поддерживается для готовых DOCX-шаблонов без Word/LibreOffice. Используйте «Сформировать .DOCX».',
-        'warning'
-      );
-      return;
-    }
 
     setIsGenerating(true);
     try {
-      let fileName = format === 'docx' ? previewFileNameDocx : previewFileNamePdf;
+      let fileName = previewFileNameDocx;
       let blob: Blob;
       let extraWarnings: string[] = [];
 
@@ -1143,10 +1122,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           extraWarnings.push(`Пустые значения в строке: ${rendered.emptyRowTags.join(', ')}`);
         }
       } else {
-        blob =
-          format === 'docx'
-            ? await documentGenerator.generateDocx(currentTemplate.name, previewText)
-            : await documentGenerator.generatePdf(currentTemplate.name, previewText);
+        blob = await documentGenerator.generateDocx(currentTemplate.name, previewText);
       }
 
       if (onRecordGeneratedDoc) {
@@ -1154,7 +1130,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           title: currentTemplate.name,
           fileName,
           category: currentCategory,
-          format,
+          format: 'docx',
           blob,
           sourceTabName: boundTab.name,
           sourceTabId: boundTab.id,
@@ -1186,7 +1162,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       }
     } catch (e: any) {
       showToast(
-        `Ошибка формирования ${format.toUpperCase()}: ${e?.message || 'неизвестная ошибка'}`,
+        `Ошибка формирования DOCX: ${e?.message || 'неизвестная ошибка'}`,
         'error'
       );
     } finally {
@@ -1194,17 +1170,9 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     }
   };
 
-  const handleBatchGenerate = async (format: 'docx' | 'pdf', options?: { asZip?: boolean }) => {
+  const handleBatchGenerate = async (options?: { asZip?: boolean }) => {
     if (!currentTemplate) return;
     const asZip = Boolean(options?.asZip);
-
-    if (currentTemplate.templateType === 'docx' && format === 'pdf') {
-      showToast(
-        'Пакетный экспорт в PDF не поддерживается для готовых .DOCX шаблонов без Word/LibreOffice.',
-        'warning'
-      );
-      return;
-    }
 
     const rowsToProcess = batchTargetRows;
 
@@ -1227,7 +1195,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
       const report = await documentGenerator.executeBatchGeneration({
         template: currentTemplate,
-        format,
+        format: 'docx',
         rowsToProcess,
         boundTab,
         allTabs,
@@ -1245,7 +1213,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               title: currentTemplate.name,
               fileName,
               category: currentCategory,
-              format,
+              format: 'docx',
               blob,
               sourceTabName: boundTab.name,
               sourceTabId: boundTab.id,
@@ -1279,7 +1247,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         );
       } else {
         showToast(
-          `Сформировано документов: ${report.successCount} (${format.toUpperCase()}) в раздел «${currentCategory}»`,
+          `Сформировано документов: ${report.successCount} (DOCX) в раздел «${currentCategory}»`,
           'success'
         );
       }
@@ -1293,7 +1261,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
     }
   };
 
-  const handleGenerateGroupDocument = async (format: 'docx' | 'pdf') => {
+  const handleGenerateGroupDocument = async () => {
     if (!currentTemplate || batchTargetRows.length === 0) {
       showToast(`В таблице «${boundTab.name}» пока нет строк для сводного документа.`, 'warning');
       return;
@@ -1315,20 +1283,17 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         boundTab,
         allTabs,
         tags,
-        format,
+        'docx',
         entityProfile
       );
-      const blob =
-        format === 'docx'
-          ? await documentGenerator.generateGroupDocx(currentTemplate.name, groupRes.markup)
-          : await documentGenerator.generateGroupPdf(currentTemplate.name, groupRes.markup);
+      const blob = await documentGenerator.generateGroupDocx(currentTemplate.name, groupRes.markup);
 
       if (onRecordGeneratedDoc) {
         await onRecordGeneratedDoc({
           title: `${currentTemplate.name} (${batchTargetRows.length} чел.)`,
           fileName,
           category: currentCategory,
-          format,
+          format: 'docx',
           blob,
           sourceTabName: boundTab.name,
           sourceTabId: boundTab.id,
@@ -1351,7 +1316,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       }
     } catch (e: any) {
       showToast(
-        `Ошибка формирования сводного ${format.toUpperCase()}: ${e?.message || 'неизвестная ошибка'}`,
+        `Ошибка формирования сводного DOCX: ${e?.message || 'неизвестная ошибка'}`,
         'error'
       );
     } finally {
@@ -1383,13 +1348,12 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
             <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
             <span>
               Для готовых <strong className="text-slate-700 dark:text-slate-300">.DOCX</strong>{' '}
-              шаблонов формируется Word (.docx); PDF требует локального Word/LibreOffice.
+              шаблонов сохраняется исходное оформление Word.
             </span>
           </>
         ) : (
           <span>
-            Форматы: <strong className="text-slate-700 dark:text-slate-300">Word (.docx)</strong> и{' '}
-            <strong className="text-slate-700 dark:text-slate-300">PDF (Кириллица)</strong>
+            Формат: <strong className="text-slate-700 dark:text-slate-300">Word (.docx)</strong>
           </span>
         )}
       </div>
@@ -1397,42 +1361,23 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       {currentTemplate && !currentTemplate.isArchived && (
         <div className="flex flex-wrap items-center gap-2">
           {isCurrentGroup ? (
-            <>
-              <AppButton
-                variant="primary"
-                size="md"
-                loading={isGenerating}
-                disabled={batchTargetRows.length === 0}
-                onClick={() => void handleGenerateGroupDocument('docx')}
-                data-testid="group-generate-docx-btn"
-                icon={
-                  isGenerating ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Users className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                Сводный .DOCX ({batchTargetRows.length})
-              </AppButton>
-              <AppButton
-                variant="danger"
-                size="md"
-                loading={isGenerating}
-                disabled={batchTargetRows.length === 0}
-                onClick={() => void handleGenerateGroupDocument('pdf')}
-                data-testid="group-generate-pdf-btn"
-                icon={
-                  isGenerating ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileDown className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                Сводный .PDF ({batchTargetRows.length})
-              </AppButton>
-            </>
+            <AppButton
+              variant="primary"
+              size="md"
+              loading={isGenerating}
+              disabled={batchTargetRows.length === 0}
+              onClick={() => void handleGenerateGroupDocument()}
+              data-testid="group-generate-docx-btn"
+              icon={
+                isGenerating ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Users className="w-3.5 h-3.5" />
+                )
+              }
+            >
+              Сводный .DOCX ({batchTargetRows.length})
+            </AppButton>
           ) : isBatchMode ? (
             <>
               <AppButton
@@ -1443,7 +1388,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                   boundTab.rows.length === 0 ||
                   (isCurrentDocx && Boolean(activeDocxState.error))
                 }
-                onClick={() => void handleBatchGenerate('docx', { asZip: true })}
+                onClick={() => void handleBatchGenerate({ asZip: true })}
                 data-testid="batch-generate-zip-btn"
                 title="Сформировать по всем выбранным строкам и скачать единым ZIP-архивом"
                 icon={
@@ -1464,7 +1409,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                   boundTab.rows.length === 0 ||
                   (isCurrentDocx && Boolean(activeDocxState.error))
                 }
-                onClick={() => void handleBatchGenerate('docx')}
+                onClick={() => void handleBatchGenerate()}
                 data-testid="batch-generate-docx-btn"
                 icon={
                   isGenerating ? (
@@ -1476,73 +1421,27 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
               >
                 Пакет .DOCX
               </AppButton>
-              <AppButton
-                variant="danger"
-                size="md"
-                loading={isGenerating}
-                disabled={boundTab.rows.length === 0 || isCurrentDocx}
-                title={
-                  isCurrentDocx
-                    ? 'Пакетная генерация PDF для готовых .DOCX шаблонов недоступна в браузере (требуется Word/LibreOffice)'
-                    : undefined
-                }
-                onClick={() => void handleBatchGenerate('pdf')}
-                data-testid="batch-generate-pdf-btn"
-                icon={
-                  isGenerating ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileDown className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                Пакет .PDF
-              </AppButton>
             </>
           ) : (
-            <>
-              <AppButton
-                variant="primary"
-                size="md"
-                loading={isGenerating}
-                disabled={
-                  !targetRow || (isCurrentDocx && Boolean(activeDocxState.error))
-                }
-                onClick={() => void handleGenerateSingle('docx')}
-                data-testid="single-generate-docx-btn"
-                icon={
-                  isGenerating ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                Сформировать .DOCX
-              </AppButton>
-              <AppButton
-                variant="danger"
-                size="md"
-                loading={isGenerating}
-                disabled={!targetRow || isCurrentDocx}
-                title={
-                  isCurrentDocx
-                    ? 'Экспорт в PDF для готовых .DOCX шаблонов недоступен в браузере (требуется Word/LibreOffice)'
-                    : undefined
-                }
-                onClick={() => void handleGenerateSingle('pdf')}
-                data-testid="single-generate-pdf-btn"
-                icon={
-                  isGenerating ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )
-                }
-              >
-                Сформировать .PDF
-              </AppButton>
-            </>
+            <AppButton
+              variant="primary"
+              size="md"
+              loading={isGenerating}
+              disabled={
+                !targetRow || (isCurrentDocx && Boolean(activeDocxState.error))
+              }
+              onClick={() => void handleGenerateSingle()}
+              data-testid="single-generate-docx-btn"
+              icon={
+                isGenerating ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )
+              }
+            >
+              Сформировать .DOCX
+            </AppButton>
           )}
         </div>
       )}
@@ -1569,7 +1468,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
         icon={<FileText className="w-5 h-5" />}
         iconTone="blue"
         title={modalTitle}
-        subtitle="Текстовые шаблоны (DOCX + PDF) и готовые Word-шаблоны (.docx) с сохранением оформления"
+        subtitle="Текстовые шаблоны (.docx) и готовые Word-шаблоны (.docx) с сохранением оформления"
         headerRight={
           /* На <lg этот блок скрыт: широкий ряд действий (880 px в замере «до»)
              сжимал заголовок шапки до 0 px. На узких полосах те же команды
@@ -2138,7 +2037,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                     }`}
                   >
-                    Текстовый шаблон (DOCX + PDF)
+                    Текстовый шаблон (.DOCX)
                   </button>
                   <button
                     type="button"

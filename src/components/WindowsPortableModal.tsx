@@ -190,7 +190,7 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
               </div>
               <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/70 px-2.5 py-1.5 rounded border border-blue-200 dark:border-blue-800">
                 <Folder className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                <span>.\documents\ (приказы DOCX/PDF)</span>
+                <span>.\documents\ (приказы DOCX)</span>
               </div>
             </div>
           </div>

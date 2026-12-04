@@ -220,7 +220,7 @@ describe('20261129-ot-templates-360: тема — один скролл и вы�
     );
     expect(footer).toBeTruthy();
     expect(footer!.start).toBeGreaterThan(scrollSlots[0].start);
-    expect(footer!.inner).toContain('Сформировать .PDF');
+    expect(footer!.inner).not.toContain('Сформировать .PDF');
     // в теле кнопок формирования больше нет (иначе они уезжают в скролл)
     expect(markup.slice(scrollSlots[0].start, footer!.start)).not.toContain('Сформировать .DOCX');
   });
@@ -308,7 +308,7 @@ describe('20261129-ot-templates-360, цикл 1: контраст и досту�
 
   it('D2: подпись футера получила dark-токен контраста (≥4.5:1) и не потеряла размер', () => {
     const caption = elementsAll.find(
-      (el) => el.classes.includes('text-[11px]') && el.inner.includes('Форматы:')
+      (el) => el.classes.includes('text-[11px]') && el.inner.includes('Формат:')
     );
     expect(caption).toBeTruthy();
     expect(caption!.classes).toEqual(

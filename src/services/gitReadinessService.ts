@@ -818,22 +818,6 @@ export async function exportGitReadinessDocx(
   return blob;
 }
 
-export async function exportGitReadinessPdf(
-  report: GitReadinessReport,
-  options?: { download?: boolean }
-): Promise<Blob> {
-  const markup = formatGitReadinessGroupMarkup(report);
-  const blob = await documentGenerator.generateGroupPdf(
-    `Готовность_ГИТ_${report.entityName}`,
-    markup
-  );
-  if (options?.download !== false) {
-    const safeName = `Готовность_к_проверке_ГИТ_${formatDateStampForFile(report.evaluatedAtIso)}.pdf`;
-    await documentGenerator.saveAndDownloadBlob(blob, safeName, true);
-  }
-  return blob;
-}
-
 export function buildGitReadinessWorkbookSheets(
   report: GitReadinessReport
 ): Array<{ name: string; rows: Record<string, unknown>[] }> {

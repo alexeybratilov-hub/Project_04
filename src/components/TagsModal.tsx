@@ -203,7 +203,7 @@ export const TagsModal: React.FC<TagsModalProps> = ({
                 </span>
               ) : (
                 <span className="text-slate-500">
-                  Используйте теги прямо в шаблонах Word и PDF, например{' '}
+                  Используйте теги прямо в шаблонах Word (.docx), например{' '}
                   <code className="font-mono text-blue-600">&#123;ФИО&#125;</code>
                 </span>
               )}

@@ -33,7 +33,6 @@ import { getEmployeeDisplayName, isEmployeeDismissed, summarizeObligations } fro
 import {
   evaluateGitReadiness,
   exportGitReadinessDocx,
-  exportGitReadinessPdf,
   exportGitReadinessXlsx,
   GIT_READINESS_DISCLAIMER,
   type GitReadinessActionTarget
@@ -161,7 +160,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const { showToast } = useToast();
   const [isReadinessModalOpen, setIsReadinessModalOpen] = useState(false);
-  const [exportingFormat, setExportingFormat] = useState<'docx' | 'pdf' | 'xlsx' | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'docx' | 'xlsx' | null>(null);
 
   const gitReadiness = useMemo(() => evaluateGitReadiness(state, todayIso), [state, todayIso]);
 
@@ -190,15 +189,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const handleExportGitReport = async (fmt: 'docx' | 'pdf' | 'xlsx') => {
+  const handleExportGitReport = async (fmt: 'docx' | 'xlsx') => {
     setExportingFormat(fmt);
     try {
       if (fmt === 'docx') {
         await exportGitReadinessDocx(gitReadiness);
         showToast('Отчёт готовности ГИТ (.docx) сформирован и скачан', 'success');
-      } else if (fmt === 'pdf') {
-        await exportGitReadinessPdf(gitReadiness);
-        showToast('Отчёт готовности ГИТ (.pdf) сформирован и скачан', 'success');
       } else {
         exportGitReadinessXlsx(gitReadiness);
         showToast('Отчёт готовности ГИТ (.xlsx) выгружен', 'success');
@@ -500,15 +496,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => void handleExportGitReport('docx')}
                   >
                     {exportingFormat === 'docx' ? 'DOCX...' : 'DOCX'}
-                  </AppButton>
-                  <AppButton
-                    variant="secondary"
-                    size="xs"
-                    disabled={exportingFormat !== null}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    onClick={() => void handleExportGitReport('pdf')}
-                  >
-                    {exportingFormat === 'pdf' ? 'PDF...' : 'PDF'}
                   </AppButton>
                   <AppButton
                     variant="secondary"
@@ -940,15 +927,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => void handleExportGitReport('docx')}
               >
                 Скачать Word (.docx)
-              </AppButton>
-              <AppButton
-                variant="secondary"
-                size="sm"
-                disabled={exportingFormat !== null}
-                icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() => void handleExportGitReport('pdf')}
-              >
-                Скачать PDF
               </AppButton>
               <AppButton
                 variant="secondary"
