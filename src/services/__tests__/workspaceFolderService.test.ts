@@ -1,13 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   __setConnectedHandleForTests,
+  createBackup,
   deleteWorkspaceFile,
+  isDesktop,
   listWorkspaceFiles,
   moveWorkspaceFile,
   readBinaryFile,
   readDatabaseText,
   writeBinaryFile,
   writeDatabaseText,
+  type DesktopBridge,
   type FsDirectoryHandle,
   type FsFileHandle
 } from '../workspaceFolderService';
@@ -166,5 +169,84 @@ describe('workspaceFolderService (File System Access API без нативног
     __setConnectedHandleForTests(null);
     const res = await writeDatabaseText('{}');
     expect(res.ok).toBe(false);
+  });
+
+  it('создаёт именованный бэкап в data/backups/ через createBackup', async () => {
+    await writeDatabaseText('{"version":"1.3.0"}');
+    const res = await createBackup('restore');
+    expect(res.ok).toBe(true);
+    expect(res.fileName).toMatch(/^ot_database_restore_/);
+    const backupFiles = Array.from(root.getData(['data', 'backups']).files.keys());
+    expect(backupFiles.some((name) => name === res.fileName)).toBe(true);
+  });
+
+  it('работает через DesktopBridge (WebView2 без локального сервера)', async () => {
+    __setConnectedHandleForTests(null);
+    const memFiles = new Map<string, string>();
+    let dbJson: string | null = null;
+    const fakeBridge: DesktopBridge = {
+      async GetRoot() {
+        return 'D:\\OT-Baza';
+      },
+      async IsPortable() {
+        return true;
+      },
+      async OpenRoot() {},
+      async ReadDatabase() {
+        return dbJson;
+      },
+      async WriteDatabase(json: string) {
+        dbJson = json;
+      },
+      async CreateBackup() {
+        return 'ot_database_before_test.json';
+      },
+      async WriteBinary(rel: string, b64: string) {
+        memFiles.set(rel, b64);
+      },
+      async ReadBinary(rel: string) {
+        return memFiles.get(rel) ?? null;
+      },
+      async MoveBinary(fromRel: string, toRel: string) {
+        const val = memFiles.get(fromRel);
+        if (!val) return false;
+        memFiles.delete(fromRel);
+        memFiles.set(toRel, val);
+        return true;
+      },
+      async List(rel: string) {
+        const prefix = rel ? `${rel}/` : '';
+        return JSON.stringify(
+          Array.from(memFiles.keys())
+            .filter((k) => k.startsWith(prefix))
+            .map((k) => k.slice(prefix.length))
+        );
+      },
+      async Delete(rel: string) {
+        return memFiles.delete(rel);
+      }
+    };
+
+    (globalThis as unknown as { window: unknown }).window = {
+      chrome: { webview: { hostObjects: { otDesktop: fakeBridge } } }
+    };
+
+    expect(isDesktop()).toBe(true);
+    expect((await writeDatabaseText('{"desktop":true}')).ok).toBe(true);
+    expect(await readDatabaseText()).toBe('{"desktop":true}');
+    expect(await createBackup('restore')).toEqual({
+      ok: true,
+      fileName: 'ot_database_before_test.json'
+    });
+
+    await writeBinaryFile(['normatives', 'doc.pdf'], new Blob(['NORM']));
+    const moveRes = await moveWorkspaceFile(
+      ['normatives', 'doc.pdf'],
+      ['normatives', 'archive', 'doc.pdf']
+    );
+    expect(moveRes).toEqual({ ok: true, moved: true });
+    expect(await readBinaryFile(['normatives', 'doc.pdf'])).toBeNull();
+    const moved = await readBinaryFile(['normatives', 'archive', 'doc.pdf']);
+    expect(await moved!.text()).toBe('NORM');
   });
 });

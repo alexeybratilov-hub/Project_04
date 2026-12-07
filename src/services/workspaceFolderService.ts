@@ -57,11 +57,14 @@ let connectedHandle: FsDirectoryHandle | null = null;
  */
 export interface DesktopBridge {
   GetRoot(): Promise<string>;
+  IsPortable?(): Promise<boolean>;
   OpenRoot(): Promise<void>;
   ReadDatabase(): Promise<string | null>;
   WriteDatabase(json: string): Promise<void>;
+  CreateBackup?(): Promise<string | null>;
   WriteBinary(relativePath: string, base64: string): Promise<void>;
   ReadBinary(relativePath: string): Promise<string | null>;
+  MoveBinary?(fromRelativePath: string, toRelativePath: string): Promise<boolean>;
   List(relativePath: string): Promise<string>;
   Delete(relativePath: string): Promise<boolean>;
 }
@@ -504,6 +507,15 @@ export async function moveWorkspaceFile(
   fromSegments: string[],
   toSegments: string[]
 ): Promise<{ ok: true; moved: boolean } | { ok: false; error: string }> {
+  const bridge = getDesktopBridge();
+  if (bridge?.MoveBinary) {
+    try {
+      const moved = await bridge.MoveBinary(fromSegments.join('/'), toSegments.join('/'));
+      return { ok: true, moved: Boolean(moved) };
+    } catch (err) {
+      return { ok: false, error: String((err as { message?: string })?.message || err) };
+    }
+  }
   const existing = await readBinaryFile(fromSegments);
   if (!existing) {
     return { ok: true, moved: false };
@@ -520,6 +532,41 @@ export async function moveWorkspaceFile(
     };
   }
   return { ok: true, moved: true };
+}
+
+export async function createBackup(
+  label = 'before'
+): Promise<{ ok: boolean; fileName?: string; message?: string }> {
+  const bridge = getDesktopBridge();
+  if (bridge?.CreateBackup) {
+    try {
+      const fileName = await bridge.CreateBackup();
+      return { ok: true, fileName: fileName ?? undefined };
+    } catch (err) {
+      return { ok: false, message: String((err as { message?: string })?.message || err) };
+    }
+  }
+  const root = await ensureConnected();
+  if (!root) {
+    return { ok: false, message: 'Рабочая папка не подключена' };
+  }
+  try {
+    const existingText = await readDatabaseText();
+    if (!existingText || existingText.trim().length === 0) {
+      return { ok: true };
+    }
+    const backupsDir = await getSubdirectory(root, [WORKSPACE_DB_DIR, WORKSPACE_BACKUP_DIR], true);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, '_') || 'before';
+    const fileName = `ot_database_${safeLabel}_${stamp}.json`;
+    const handle = await backupsDir.getFileHandle(fileName, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(existingText);
+    await writable.close();
+    return { ok: true, fileName };
+  } catch (err) {
+    return { ok: false, message: String((err as { message?: string })?.message || err) };
+  }
 }
 
 /** Только для тестов: подменить handle без IndexedDB. */
@@ -539,6 +586,7 @@ export const workspaceFolderService = {
   disconnect,
   readDatabaseText,
   writeDatabaseText,
+  createBackup,
   writeBinaryFile,
   readBinaryFile,
   deleteWorkspaceFile,

@@ -145,4 +145,19 @@ describe('documentStorageService (единый адаптер для докум�
     expect(tplBuf).not.toBeNull();
     expect(new TextDecoder().decode(tplBuf!)).toBe('HELLO-FALLBACK');
   });
+
+  it('сохраняет, читает и удаляет нормативные акты в normatives/', async () => {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode('PDF-NORMATIVE-ACT');
+    const saveRes = await documentStorageService.saveNormativeBuffer('order_29n.pdf', bytes.buffer);
+    expect(saveRes.ok).toBe(true);
+    expect(saveRes.safeName).toBe('order_29n.pdf');
+
+    const loaded = await documentStorageService.readNormativeBlob('order_29n.pdf');
+    expect(loaded).not.toBeNull();
+    expect(await loaded!.text()).toBe('PDF-NORMATIVE-ACT');
+
+    expect(await documentStorageService.deleteNormativeFile('order_29n.pdf')).toBe(true);
+    expect(await documentStorageService.readNormativeBlob('order_29n.pdf')).toBeNull();
+  });
 });

@@ -6,6 +6,7 @@ import {
 import { AppSettings, DatabaseState } from '../types/database';
 import { portablePackageService } from '../services/portablePackageService';
 import { localApiClient } from '../services/localApiClient';
+import { isDesktop, openDataFolder } from '../services/workspaceFolderService';
 import { AppModal, AppButton, AppInput, useToast } from './ui';
 
 interface WindowsPortableModalProps {
@@ -53,6 +54,7 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
   }, [isOpen, databaseState.settings.databaseDirectory]);
 
   const isNative = localApiClient.isNative();
+  const desktopMode = isDesktop();
 
   const handleSaveDir = () => {
     onUpdateSettings({ databaseDirectory: dbDir.trim() });
@@ -121,16 +123,26 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
       bodyClassName="p-6 space-y-6 text-xs"
       icon={<HardDrive className="w-5 h-5" />}
       iconTone="emerald"
-      title="Портативная версия для Windows 10/11 (Portable USB)"
+      title={desktopMode ? 'Десктопное приложение для Windows (Portable)' : 'Портативная версия для Windows 10/11 (Portable USB)'}
       subtitle={
-        isNative
-          ? 'Активен нативный файловый режим OT-Baza.exe (127.0.0.1 -> ./data/ot_database.json)'
-          : 'Скачайте OT-Baza.exe или архив для переноса базы на флешку и любой ПК'
+        desktopMode
+          ? 'Активен десктопный режим без браузера и без локального сервера (./data/ot_database.json)'
+          : isNative
+            ? 'Активен нативный файловый режим OT-Baza.exe (./data/ot_database.json)'
+            : 'Соберите или скачайте автономное приложение для Windows без установки'
       }
       footer={
-        <AppButton variant="secondary" size="md" onClick={onClose}>
-          Закрыть
-        </AppButton>
+        <>
+          {desktopMode && (
+            <AppButton variant="primary" size="md" onClick={() => void openDataFolder()}>
+              <Folder className="w-4 h-4" />
+              Открыть папку с данными
+            </AppButton>
+          )}
+          <AppButton variant="secondary" size="md" onClick={onClose}>
+            Закрыть
+          </AppButton>
+        </>
       }
     >
       <>
@@ -138,10 +150,10 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
           <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Без установки и Node.js</span>
+              <span>Без браузера и localhost</span>
             </div>
             <p className="text-[11px] text-slate-500">
-              Встроенный локальный HTTP-сервер внутри .exe, без прав администратора и записей в реестр.
+              Десктопная сборка (build_desktop_exe.ps1 / build_native_app.ps1) работает в собственном окне Windows без локального HTTP-сервера и установки.
             </p>
           </div>
 
@@ -161,19 +173,19 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
               <span>Защита от дублей</span>
             </div>
             <p className="text-[11px] text-slate-500">
-              Блокировка одновременной записи (Mutex) на каталог, проверка токена и защита USB.
+              Блокировка повторного запуска на ту же папку (Mutex), проверка целостности JSON и дневные бэкапы.
             </p>
           </div>
         </div>
 
-        {/* Primary Download Block */}
+        {/* Primary Download / Build Block */}
         <div className="p-5 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl space-y-4">
           <div className="space-y-1.5">
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-              OT-Baza.exe — Автономное приложение Windows 64-bit
+              ОТ-База.exe — Автономное десктопное приложение Windows
             </h3>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-              При запуске в любой папке или с USB-флешки автоматически разворачивает структуру каталогов и сохраняет изменения напрямую на носитель:
+              При запуске в любой папке или с USB-флешки автоматически разворачивает структуру каталогов и сохраняет изменения напрямую на диск:
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300 pt-1">
               <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/70 px-2.5 py-1.5 rounded border border-blue-200 dark:border-blue-800">
@@ -225,20 +237,27 @@ export const WindowsPortableModal: React.FC<WindowsPortableModalProps> = ({
           </div>
 
           {(!available.exe || !available.zip || !available.html) && (
-            <p
+            <div
               role="status"
-              className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed"
+              className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed space-y-1"
             >
-              Отдельные дистрибутивы Windows (
-              {[
-                !available.exe && 'OT-Baza.exe',
-                !available.zip && 'OT-Baza-Windows.zip',
-                !available.html && 'app.html'
-              ]
-                .filter(Boolean)
-                .join(', ')}
-              ) отсутствуют в этой веб-поставке: они собираются отдельно (<code>build_native_windows.py</code> / offline-сборка). Перенос базы через «Стартовый набор» и JSON-копию доступен всегда.
-            </p>
+              <p>
+                Готовые бинарники Windows (
+                {[
+                  !available.exe && 'OT-Baza.exe',
+                  !available.zip && 'OT-Baza-Windows.zip',
+                  !available.html && 'app.html'
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                ) не включены в веб-сборку. На компьютере с Windows соберите автономный EXE без локального сервера одной командой из корня проекта:
+              </p>
+              <pre className="p-2.5 bg-slate-900 text-slate-100 font-mono text-[11px] rounded-lg overflow-x-auto select-all">
+{`powershell -ExecutionPolicy Bypass -File .\\build_desktop_exe.ps1
+# или облегчённый нативный клиент без WebView2 (~258 КБ):
+powershell -ExecutionPolicy Bypass -File .\\build_native_app.ps1`}
+              </pre>
+            </div>
           )}
         </div>
 

@@ -4,9 +4,9 @@ import {
   File, Globe2, Download, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import { AttachedDoc, Tab } from '../types/database';
-import { localApiClient, sanitizeSafeFilename } from '../services/localApiClient';
+import { sanitizeSafeFilename } from '../services/localApiClient';
+import { documentStorageService } from '../services/documentStorageService';
 import { arrayBufferToBase64 } from '../services/docxTemplateService';
-import { base64ToBlob } from '../services/zipExportService';
 import {
   AppButton,
   AppModal,
@@ -63,7 +63,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
     }
   }, [isOpen, normativeDocs, selectedDoc]);
 
-  const isNative = localApiClient.isNative();
+  const hasDiskStorage = documentStorageService.hasDiskStorage();
 
   const displayedDocs =
     filterMode === 'tab'
@@ -94,9 +94,9 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
       let storageFileName: string | undefined;
       let dataBase64: string | undefined;
 
-      if (isNative) {
+      if (hasDiskStorage) {
         const candidateName = sanitizeSafeFilename(`${id.slice(-6)}_${file.name}`);
-        const writeRes = await localApiClient.saveFileToBucket('normatives', candidateName, arrayBuffer);
+        const writeRes = await documentStorageService.saveNormativeBuffer(candidateName, arrayBuffer);
         if (!writeRes.ok) {
           showToast(
             writeRes.message || 'Не удалось записать нормативный акт в папку ./normatives/',
@@ -111,7 +111,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
           dataBase64 = arrayBufferToBase64(arrayBuffer);
         } else {
           showToast(
-            'В веб-предпросмотре файлы >1.5 МБ не кэшируются в браузере. Используйте OT-Baza.exe для хранения крупных файлов в ./normatives/.',
+            'В веб-режиме без папки файлы >1.5 МБ не кэшируются в браузере. Подключите рабочую папку или используйте десктопную версию.',
             'warning'
           );
         }
@@ -133,7 +133,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
       onUpdateNormativeDocs(updated);
       setSelectedDoc(newDoc);
       showToast(
-        isNative
+        hasDiskStorage
           ? `Файл «${file.name}» сохранен в ./normatives/`
           : `Документ «${file.name}» добавлен в библиотеку`,
         'success'
@@ -146,7 +146,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
         setIsUploading(false);
       }
     },
-    [currentTab.name, isNative, normativeDocs, onUpdateNormativeDocs, showToast]
+    [currentTab.name, hasDiskStorage, normativeDocs, onUpdateNormativeDocs, showToast]
   );
 
   const handleRejectFile = useCallback(
@@ -166,12 +166,8 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
 
   const handleDownloadDoc = async (doc: AttachedDoc) => {
     try {
-      let blob: Blob | null = null;
-      if (isNative && doc.storageFileName) {
-        blob = await localApiClient.downloadFileFromBucket('normatives', doc.storageFileName);
-      } else if (doc.dataBase64) {
-        blob = base64ToBlob(doc.dataBase64, 'application/octet-stream');
-      } else if (doc.contentSnippet) {
+      let blob = await documentStorageService.readNormativeBlob(doc.storageFileName, doc.dataBase64);
+      if (!blob && doc.contentSnippet) {
         blob = new Blob([doc.contentSnippet], { type: 'text/plain;charset=utf-8' });
       }
 
@@ -194,8 +190,8 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
   };
 
   const handleDeleteDoc = async (doc: AttachedDoc) => {
-    if (isNative && doc.storageFileName) {
-      await localApiClient.deleteFileFromBucket('normatives', doc.storageFileName);
+    if (hasDiskStorage && doc.storageFileName) {
+      await documentStorageService.deleteNormativeFile(doc.storageFileName);
     }
     const updated = normativeDocs.filter((d) => d.id !== doc.id);
     onUpdateNormativeDocs(updated);
@@ -207,7 +203,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
   };
 
   const hasBinaryStored = (doc: AttachedDoc) =>
-    Boolean((isNative && doc.storageFileName) || doc.dataBase64 || doc.contentSnippet);
+    Boolean((hasDiskStorage && doc.storageFileName) || doc.dataBase64 || doc.contentSnippet);
 
   return (
     <AppModal
@@ -222,7 +218,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
           <Globe2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
           <span>
             Единая библиотека нормативов для всех юридических лиц
-            {isNative ? ' · Файлы сохраняются в ./normatives/' : ''}
+            {hasDiskStorage ? ' · Файлы сохраняются в ./normatives/' : ''}
           </span>
         </span>
       }
@@ -261,7 +257,7 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
                   : 'Перетащите или выберите акт (.docx, .pdf, .txt, .md)'}
             </span>
             <span className="text-[11px] text-slate-400 mt-0.5 pointer-events-none">
-              {isNative
+              {hasDiskStorage
                 ? 'Содержимое файла физически сохраняется в папку ./normatives/'
                 : 'Встроенная библиотека для всех организаций'}
             </span>

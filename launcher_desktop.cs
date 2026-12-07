@@ -28,10 +28,13 @@ namespace OtBaza
     public class DesktopBridge
     {
         private readonly string _root;
+        private readonly bool _isPortable;
+        private readonly object _fsLock = new object();
 
-        public DesktopBridge(string root)
+        public DesktopBridge(string root, bool isPortable)
         {
             _root = root;
+            _isPortable = isPortable;
             Directory.CreateDirectory(Path.Combine(_root, "data"));
             Directory.CreateDirectory(Path.Combine(_root, "data", "backups"));
         }
@@ -39,6 +42,11 @@ namespace OtBaza
         public string GetRoot()
         {
             return _root;
+        }
+
+        public bool IsPortable()
+        {
+            return _isPortable;
         }
 
         public void OpenRoot()
@@ -55,110 +63,227 @@ namespace OtBaza
 
         public string ReadDatabase()
         {
-            string path = Path.Combine(_root, "data", "ot_database.json");
-            if (!File.Exists(path))
+            lock (_fsLock)
             {
-                return null;
+                string path = Path.Combine(_root, "data", "ot_database.json");
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                return File.ReadAllText(path, Encoding.UTF8);
             }
-            return File.ReadAllText(path, Encoding.UTF8);
         }
 
         public void WriteDatabase(string json)
         {
-            string dataDir = Path.Combine(_root, "data");
-            Directory.CreateDirectory(dataDir);
-            string target = Path.Combine(dataDir, "ot_database.json");
-            string backupDir = Path.Combine(dataDir, "backups");
-            Directory.CreateDirectory(backupDir);
-
-            if (File.Exists(target))
+            if (string.IsNullOrWhiteSpace(json))
             {
-                string previous = File.ReadAllText(target, Encoding.UTF8);
-                if (!string.IsNullOrWhiteSpace(previous))
+                throw new ArgumentException("Пустое состояние базы не может быть записано");
+            }
+            string trimmed = json.Trim();
+            if (!trimmed.StartsWith("{", StringComparison.Ordinal) || !trimmed.EndsWith("}", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Некорректный формат JSON базы данных");
+            }
+
+            lock (_fsLock)
+            {
+                string dataDir = Path.Combine(_root, "data");
+                Directory.CreateDirectory(dataDir);
+                string target = Path.Combine(dataDir, "ot_database.json");
+                string backupDir = Path.Combine(dataDir, "backups");
+                Directory.CreateDirectory(backupDir);
+
+                if (File.Exists(target))
                 {
-                    File.WriteAllText(
-                        Path.Combine(backupDir, "ot_database_prev.json"),
-                        previous,
-                        Encoding.UTF8);
-                }
-            }
+                    string previous = File.ReadAllText(target, Encoding.UTF8);
+                    if (!string.IsNullOrWhiteSpace(previous))
+                    {
+                        File.WriteAllText(
+                            Path.Combine(backupDir, "ot_database_prev.json"),
+                            previous,
+                            Encoding.UTF8);
 
-            string tmp = target + ".tmp";
-            File.WriteAllText(tmp, json, Encoding.UTF8);
-            if (File.Exists(target))
-            {
-                File.Replace(tmp, target, null);
+                        string dailyName = "ot_database_" + DateTime.Now.ToString("yyyy-MM-dd") + ".json";
+                        string dailyPath = Path.Combine(backupDir, dailyName);
+                        if (!File.Exists(dailyPath))
+                        {
+                            File.WriteAllText(dailyPath, previous, Encoding.UTF8);
+                            PruneDailyBackups(backupDir, 30);
+                        }
+                    }
+                }
+
+                string tmp = target + ".tmp";
+                File.WriteAllText(tmp, json, Encoding.UTF8);
+                ReplaceFileWithRetry(tmp, target);
             }
-            else
+        }
+
+        public string CreateBackup()
+        {
+            lock (_fsLock)
             {
-                File.Move(tmp, target);
+                string dataDir = Path.Combine(_root, "data");
+                string target = Path.Combine(dataDir, "ot_database.json");
+                if (!File.Exists(target))
+                {
+                    return null;
+                }
+                string content = File.ReadAllText(target, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(content))
+                {
+                    return null;
+                }
+                string backupDir = Path.Combine(dataDir, "backups");
+                Directory.CreateDirectory(backupDir);
+                string fileName = "ot_database_before_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".json";
+                File.WriteAllText(Path.Combine(backupDir, "ot_database_prev.json"), content, Encoding.UTF8);
+                File.WriteAllText(Path.Combine(backupDir, fileName), content, Encoding.UTF8);
+                return fileName;
             }
         }
 
         public void WriteBinary(string relativePath, string base64)
         {
-            string path = Resolve(relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllBytes(path, Convert.FromBase64String(base64));
+            lock (_fsLock)
+            {
+                string path = Resolve(relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllBytes(path, Convert.FromBase64String(base64));
+            }
         }
 
         public string ReadBinary(string relativePath)
         {
-            string path = Resolve(relativePath);
-            if (!File.Exists(path))
+            lock (_fsLock)
             {
-                return null;
+                string path = Resolve(relativePath);
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                return Convert.ToBase64String(File.ReadAllBytes(path));
             }
-            return Convert.ToBase64String(File.ReadAllBytes(path));
+        }
+
+        public bool MoveBinary(string fromRelativePath, string toRelativePath)
+        {
+            lock (_fsLock)
+            {
+                string fromPath = Resolve(fromRelativePath);
+                if (!File.Exists(fromPath))
+                {
+                    return false;
+                }
+                string toPath = Resolve(toRelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(toPath));
+                ReplaceFileWithRetry(fromPath, toPath);
+                return true;
+            }
         }
 
         public bool Delete(string relativePath)
         {
-            try
+            lock (_fsLock)
             {
-                string path = Resolve(relativePath);
-                if (File.Exists(path))
+                try
                 {
-                    File.Delete(path);
-                    return true;
+                    string path = Resolve(relativePath);
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
-            }
-            catch
-            {
-                return false;
+                catch
+                {
+                    return false;
+                }
             }
         }
 
         public string List(string relativePath)
         {
-            try
+            lock (_fsLock)
             {
-                string path = Resolve(relativePath);
-                if (!Directory.Exists(path))
+                try
+                {
+                    string path = Resolve(relativePath);
+                    if (!Directory.Exists(path))
+                    {
+                        return "[]";
+                    }
+                    var names = new System.Collections.Generic.List<string>();
+                    foreach (string file in Directory.GetFiles(path))
+                    {
+                        names.Add(Path.GetFileName(file));
+                    }
+                    var builder = new StringBuilder("[");
+                    for (int i = 0; i < names.Count; i++)
+                    {
+                        if (i > 0)
+                        {
+                            builder.Append(',');
+                        }
+                        builder.Append('"').Append(names[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
+                    }
+                    builder.Append(']');
+                    return builder.ToString();
+                }
+                catch
                 {
                     return "[]";
                 }
-                var names = new System.Collections.Generic.List<string>();
-                foreach (string file in Directory.GetFiles(path))
+            }
+        }
+
+        private static void ReplaceFileWithRetry(string sourcePath, string targetPath)
+        {
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
                 {
-                    names.Add(Path.GetFileName(file));
-                }
-                var builder = new StringBuilder("[");
-                for (int i = 0; i < names.Count; i++)
-                {
-                    if (i > 0)
+                    if (File.Exists(targetPath))
                     {
-                        builder.Append(',');
+                        File.Replace(sourcePath, targetPath, null);
                     }
-                    builder.Append('"').Append(names[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
+                    else
+                    {
+                        File.Move(sourcePath, targetPath);
+                    }
+                    return;
                 }
-                builder.Append(']');
-                return builder.ToString();
+                catch (IOException)
+                {
+                    if (attempt == 4) throw;
+                    System.Threading.Thread.Sleep(60 * (attempt + 1));
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    if (attempt == 4) throw;
+                    System.Threading.Thread.Sleep(60 * (attempt + 1));
+                }
+            }
+        }
+
+        private static void PruneDailyBackups(string backupDir, int keepCount)
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(backupDir, "ot_database_20*.json");
+                if (files.Length <= keepCount) return;
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                int removeCount = files.Length - keepCount;
+                for (int i = 0; i < removeCount; i++)
+                {
+                    try { File.Delete(files[i]); } catch { }
+                }
             }
             catch
             {
-                return "[]";
+                // Ротация не должна срывать сохранение основной базы.
             }
         }
 
@@ -192,11 +317,16 @@ namespace OtBaza
         internal static string RuntimeDir = "";
         internal static string ProfileDir = "";
         internal static string DataRoot = "";
+        internal static bool IsPortableRoot = true;
         internal static byte[] AppHtml;
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
 
         [STAThread]
         private static void Main(string[] args)
         {
+            try { SetProcessDPIAware(); } catch { }
             AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
             {
                 Log("FATAL " + e.ExceptionObject);
@@ -208,26 +338,69 @@ namespace OtBaza
                 if (string.Equals(args[i], "--selftest", StringComparison.OrdinalIgnoreCase)) quiet = true;
             }
 
-            DataRoot = ResolveDataRoot();
-            RuntimeDir = EnsureDir(
-                Path.Combine(DataRoot, ".runtime"),
-                Path.Combine(Path.GetTempPath(), "OT-Baza-runtime"));
-            ProfileDir = EnsureDir(
-                Path.Combine(DataRoot, ".webview2"),
-                Path.Combine(Path.GetTempPath(), "OT-Baza-profile"));
-            Log("dataroot=" + DataRoot);
+            bool isPortable;
+            DataRoot = ResolveDataRoot(out isPortable);
+            IsPortableRoot = isPortable;
 
-            ExtractResource("Microsoft.Web.WebView2.Core.dll", RuntimeDir);
-            ExtractResource("Microsoft.Web.WebView2.WinForms.dll", RuntimeDir);
-            ExtractResource("WebView2Loader.dll", RuntimeDir);
-            AppHtml = ReadResource("app.html");
+            bool singleInstance;
+            using (var mutex = new System.Threading.Mutex(true, InstanceMutexName(DataRoot), out singleInstance))
+            {
+                if (!singleInstance)
+                {
+                    if (!quiet)
+                    {
+                        MessageBox.Show(
+                            "ОТ-База уже запущена из этой папки.\n\n" +
+                            "Второе окно может затереть несохранённые изменения первого.\n" +
+                            "Закройте работающее окно или запустите программу из другой папки.",
+                            "ОТ-База",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Information);
+                    }
+                    return;
+                }
 
-            SetDllDirectory(RuntimeDir);
-            AppDomain.CurrentDomain.AssemblyResolve += ResolveFromRuntime;
+                RuntimeDir = EnsureDir(
+                    Path.Combine(DataRoot, ".runtime"),
+                    Path.Combine(Path.GetTempPath(), "OT-Baza-runtime"));
+                ProfileDir = EnsureDir(
+                    Path.Combine(DataRoot, ".webview2"),
+                    Path.Combine(Path.GetTempPath(), "OT-Baza-profile"));
+                Log("dataroot=" + DataRoot + " portable=" + isPortable);
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm(quiet));
+                ExtractResource("Microsoft.Web.WebView2.Core.dll", RuntimeDir);
+                ExtractResource("Microsoft.Web.WebView2.WinForms.dll", RuntimeDir);
+                ExtractResource("WebView2Loader.dll", RuntimeDir);
+                AppHtml = ReadResource("app.html");
+
+                SetDllDirectory(RuntimeDir);
+                AppDomain.CurrentDomain.AssemblyResolve += ResolveFromRuntime;
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                if (!isPortable && !quiet)
+                {
+                    MessageBox.Show(
+                        "Рядом с программой нет прав на запись.\n\n" +
+                        "База, бэкапы и документы будут сохраняться в:\n" + DataRoot,
+                        "ОТ-База — резервная папка данных",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                Application.Run(new MainForm(quiet));
+            }
+        }
+
+        private static string InstanceMutexName(string dataRoot)
+        {
+            string norm = Path.GetFullPath(dataRoot).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant();
+            uint hash = 2166136261u;
+            for (int i = 0; i < norm.Length; i++)
+            {
+                hash ^= norm[i];
+                hash *= 16777619u;
+            }
+            return "Local\\OtBazaDesktop_" + hash.ToString("x8");
         }
 
         private static Assembly ResolveFromRuntime(object sender, ResolveEventArgs args)
@@ -271,7 +444,7 @@ namespace OtBaza
             }
         }
 
-        private static string ResolveDataRoot()
+        private static string ResolveDataRoot(out bool isPortable)
         {
             try
             {
@@ -281,6 +454,7 @@ namespace OtBaza
                 string probe = Path.Combine(dataDir, ".write-test");
                 File.WriteAllText(probe, "1");
                 File.Delete(probe);
+                isPortable = true;
                 return exeDir;
             }
             catch
@@ -290,6 +464,7 @@ namespace OtBaza
                     "OT-Baza",
                     "data-root");
                 Directory.CreateDirectory(fallback);
+                isPortable = false;
                 return fallback;
             }
         }
@@ -346,9 +521,12 @@ namespace OtBaza
         {
             _quiet = quiet;
             Text = "ОТ-База — база данных по охране труда";
-            Width = 1440;
-            Height = 900;
-            MinimumSize = new Size(1024, 640);
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            int w = Math.Max(920, Math.Min(1440, work.Width - 24));
+            int h = Math.Max(520, Math.Min(900, work.Height - 48));
+            Width = w;
+            Height = h;
+            MinimumSize = new Size(Math.Min(920, w), Math.Min(520, h));
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(0xEE, 0xF2, 0xF8);
 
@@ -356,6 +534,10 @@ namespace OtBaza
             Controls.Add(_webView);
 
             Load += OnLoaded;
+            FormClosed += delegate
+            {
+                try { _webView.Dispose(); } catch { }
+            };
         }
 
         private async void OnLoaded(object sender, EventArgs e)
@@ -371,7 +553,7 @@ namespace OtBaza
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreDefaultContextMenusEnabled = true;
 
-                core.AddHostObjectToScript("otDesktop", new DesktopBridge(Program.DataRoot));
+                core.AddHostObjectToScript("otDesktop", new DesktopBridge(Program.DataRoot, Program.IsPortableRoot));
                 core.AddWebResourceRequestedFilter(Program.VirtualHost + "*", CoreWebView2WebResourceContext.All);
                 core.WebResourceRequested += OnWebResourceRequested;
 

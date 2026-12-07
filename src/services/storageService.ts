@@ -1441,6 +1441,30 @@ export const storageService = {
         };
       }
 
+      if (workspaceFolderService.isConnected()) {
+        const backupRes = await workspaceFolderService.createBackup('reset');
+        if (!backupRes.ok) {
+          return {
+            state: preservedState,
+            saveResult: {
+              ok: false,
+              errorCode: 'DISK_BACKUP_ERROR',
+              message:
+                backupRes.message ||
+                'Не удалось создать резервную копию базы в data/backups/ перед сбросом. Сброс отменён.'
+            }
+          };
+        }
+        const writeRes = await workspaceFolderService.writeDatabaseText(JSON.stringify(fresh, null, 2));
+        return {
+          state: writeRes.ok ? fresh : preservedState,
+          saveResult: writeRes.ok
+            ? { ok: true }
+            : { ok: false, errorCode: 'WORKSPACE_WRITE_ERROR', errorKind: 'disk_write', message: writeRes.error },
+          backupFileName: backupRes.fileName
+        };
+      }
+
       try {
         const existingRaw = localStorage.getItem(STORAGE_KEY);
         if (existingRaw) {
@@ -1564,6 +1588,8 @@ export const storageService = {
 
     let backupFileName: string | undefined;
 
+    const isDiskWorkspace = workspaceFolderService.isConnected();
+
     if (localApiClient.isNative()) {
       const backupRes = await localApiClient.createDiskBackup();
       if (!backupRes.ok) {
@@ -1577,6 +1603,19 @@ export const storageService = {
         };
       }
       backupFileName = backupRes.fileName;
+    } else if (isDiskWorkspace) {
+      const backupRes = await workspaceFolderService.createBackup('restore');
+      if (!backupRes.ok) {
+        return {
+          ok: false,
+          state: rollbackSnapshot,
+          rolledBack: true,
+          error:
+            backupRes.message ||
+            'Не удалось создать резервную копию текущей базы на диске перед восстановлением. Операция отменена.'
+        };
+      }
+      backupFileName = backupRes.fileName;
     } else {
       try {
         localStorage.setItem(PRE_RESTORE_BACKUP_KEY, JSON.stringify(rollbackSnapshot));
@@ -1585,13 +1624,14 @@ export const storageService = {
       }
     }
 
-    const expectedWebRev = !localApiClient.isNative() ? readStoredWebRevision() : undefined;
+    const expectedWebRev =
+      !localApiClient.isNative() && !isDiskWorkspace ? readStoredWebRevision() : undefined;
     const saveRes = await storageService.saveDatabaseAsync(
       toSave,
       expectedWebRev && expectedWebRev > 0 ? { expectedRevision: expectedWebRev } : undefined
     );
     if (!saveRes.ok) {
-      if (!localApiClient.isNative()) {
+      if (!localApiClient.isNative() && !isDiskWorkspace) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(rollbackSnapshot));
         } catch {
@@ -1628,6 +1668,22 @@ export const storageService = {
           message:
             backupRes.message ||
             'Не удалось создать резервную копию текущей базы перед сменой типа столбца. Операция отменена.'
+        };
+      }
+      return {
+        ok: true,
+        backupFileName: backupRes.fileName
+      };
+    }
+
+    if (workspaceFolderService.isConnected()) {
+      const backupRes = await workspaceFolderService.createBackup('colconv');
+      if (!backupRes.ok) {
+        return {
+          ok: false,
+          message:
+            backupRes.message ||
+            'Не удалось создать резервную копию на диске перед сменой типа столбца. Операция отменена.'
         };
       }
       return {

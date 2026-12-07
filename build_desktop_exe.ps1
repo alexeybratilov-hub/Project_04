@@ -1,4 +1,4 @@
-﻿# Сборка десктопного приложения «ОТ-База» на WebView2 (без браузера и localhost).
+# Сборка десктопного приложения «ОТ-База» на WebView2 (без браузера и localhost).
 #
 # Требуется: Windows + .NET Framework 4.x + Microsoft Edge WebView2 Runtime
 # (есть в Windows 10/11 вместе с Edge). MinGW не нужен.
@@ -11,7 +11,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\build_desktop_exe.ps1 -Output "C:\path\ОТ-База.exe"
 
 param(
-    [string]$Output = ""
+    [string]$Output = "",
+    [switch]$RebuildHtml
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,9 +50,26 @@ if (-not (Test-Path $loader)) {
 
 # --- Приложение ---
 $appHtml = Join-Path $root "public\app.html"
-if (-not (Test-Path $appHtml)) {
-    Write-Host "public/app.html не найден — собираю артефакты..."
-    python (Join-Path $root "build_native_windows.py") --skip-native
+if ($RebuildHtml -or -not (Test-Path $appHtml)) {
+    Write-Host "Собираю автономный интерфейс public/app.html..."
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        Push-Location $root
+        try {
+            npm run build:desktop-html
+            if ($LASTEXITCODE -ne 0) {
+                throw "npm run build:desktop-html завершился с ошибкой ($LASTEXITCODE)."
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        python (Join-Path $root "build_native_windows.py") --skip-native
+    }
+    else {
+        throw "Не найден npm (Node.js) или python для сборки public/app.html."
+    }
 }
 if (-not (Test-Path $appHtml)) {
     throw "Не удалось получить public/app.html."

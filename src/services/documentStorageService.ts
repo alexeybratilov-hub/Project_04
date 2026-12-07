@@ -148,5 +148,54 @@ export const documentStorageService = {
       return await workspaceFolderService.deleteWorkspaceFile(['templates', storageFileName]);
     }
     return true;
+  },
+
+  async saveNormativeBuffer(
+    candidateFileName: string,
+    buffer: ArrayBuffer
+  ): Promise<BinaryStorageResult> {
+    const safeName = sanitizeSafeFilename(candidateFileName);
+    if (localApiClient.isNative()) {
+      const res = await localApiClient.saveFileToBucket('normatives', safeName, buffer);
+      return { ok: res.ok, safeName: res.safeName, message: res.message };
+    }
+    if (workspaceFolderService.isConnected()) {
+      const blob = new Blob([buffer], { type: 'application/octet-stream' });
+      const res = await workspaceFolderService.writeBinaryFile(['normatives', safeName], blob);
+      return res.ok ? { ok: true, safeName } : { ok: false, safeName, message: res.error };
+    }
+    return { ok: false, safeName, message: 'Локальное хранилище файлов не подключено' };
+  },
+
+  async readNormativeBlob(
+    storageFileName?: string,
+    fallbackBase64?: string
+  ): Promise<Blob | null> {
+    if (storageFileName && localApiClient.isNative()) {
+      try {
+        const blob = await localApiClient.downloadFileFromBucket('normatives', storageFileName);
+        if (blob && blob.size > 0) return blob;
+      } catch {
+        // fallback below
+      }
+    }
+    if (storageFileName && workspaceFolderService.isConnected()) {
+      const blob = await workspaceFolderService.readBinaryFile(['normatives', storageFileName]);
+      if (blob && blob.size > 0) return blob;
+    }
+    if (fallbackBase64) {
+      return base64ToBlob(fallbackBase64, 'application/octet-stream');
+    }
+    return null;
+  },
+
+  async deleteNormativeFile(storageFileName: string): Promise<boolean> {
+    if (localApiClient.isNative()) {
+      return await localApiClient.deleteFileFromBucket('normatives', storageFileName);
+    }
+    if (workspaceFolderService.isConnected()) {
+      return await workspaceFolderService.deleteWorkspaceFile(['normatives', storageFileName]);
+    }
+    return true;
   }
 };
