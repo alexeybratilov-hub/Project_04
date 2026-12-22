@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Archive,
   ArrowUpRight,
   Building2,
   CalendarClock,
@@ -69,6 +70,8 @@ interface DashboardViewProps {
   onOpenTemplates: () => void;
   onOpenGeneratedDocs: () => void;
   onOpenBackup: () => void;
+  /** Быстрый экспорт переносного ZIP со всей базой, настройками и документами. */
+  onQuickArchive?: () => Promise<void> | void;
   onOpenWorkspaceModal: () => void;
   onOpenEmployees: () => void;
   onOpenModules: () => void;
@@ -204,6 +207,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenTemplates,
   onOpenGeneratedDocs,
   onOpenBackup,
+  onQuickArchive,
   onOpenEmployees,
   onJumpToEvent,
   onOpenRelationsAudit,
@@ -214,6 +218,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [scope, setScope] = useState<DashboardScope>('entity');
   const [isReadinessModalOpen, setIsReadinessModalOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'docx' | 'xlsx' | null>(null);
+  const [isQuickArchiveBusy, setIsQuickArchiveBusy] = useState(false);
 
   const metrics: DashboardScopeMetrics = useMemo(
     () => buildDashboardScopeMetrics(state, todayIso, scope, deadlineEvents),
@@ -293,11 +298,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ? { icon: <FolderOpen className="h-3.5 w-3.5" />, label: 'Папка: ' + (workspaceFolderName || '—') }
         : { icon: <Database className="h-3.5 w-3.5" />, label: 'Хранение в браузере' };
 
+  const handleQuickArchive = async () => {
+    if (!onQuickArchive || isQuickArchiveBusy) return;
+    setIsQuickArchiveBusy(true);
+    try {
+      await onQuickArchive();
+    } finally {
+      setIsQuickArchiveBusy(false);
+    }
+  };
+
   const quickActions = [
-    { label: 'Шаблоны', onClick: onOpenTemplates, icon: <FileText className="h-3.5 w-3.5" /> },
-    { label: 'Сотрудники', onClick: onOpenEmployees, icon: <Users className="h-3.5 w-3.5" /> },
-    { label: 'Резервная копия', onClick: onOpenBackup, icon: <Database className="h-3.5 w-3.5" /> },
-    { label: 'Сроки', onClick: onOpenDeadlineControl, icon: <CalendarClock className="h-3.5 w-3.5" /> }
+    { label: 'Шаблоны', onClick: onOpenTemplates, icon: <FileText className="h-3.5 w-3.5" />, title: 'Открыть шаблоны документов', disabled: false },
+    { label: 'Сотрудники', onClick: onOpenEmployees, icon: <Users className="h-3.5 w-3.5" />, title: 'Открыть список сотрудников', disabled: false },
+    { label: 'Резервная копия', onClick: onOpenBackup, icon: <Database className="h-3.5 w-3.5" />, title: 'Резервное копирование и обслуживание базы', disabled: false },
+    ...(onQuickArchive
+      ? [{
+          label: isQuickArchiveBusy ? 'Сборка архива...' : 'Архив для переноса',
+          onClick: () => void handleQuickArchive(),
+          icon: <Archive className="h-3.5 w-3.5" />,
+          title: 'Одним нажатием собрать ZIP: база, настройки, шаблоны и сгенерированные документы',
+          disabled: isQuickArchiveBusy
+        }]
+      : []),
+    { label: 'Сроки', onClick: onOpenDeadlineControl, icon: <CalendarClock className="h-3.5 w-3.5" />, title: 'Открыть контроль сроков', disabled: false }
   ];
 
   return (
@@ -369,7 +393,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   key={action.label}
                   type="button"
                   onClick={action.onClick}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/80 bg-white/65 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/55 dark:text-slate-200 dark:hover:bg-slate-800/80"
+                  disabled={action.disabled}
+                  title={action.title}
+                  aria-busy={action.disabled || undefined}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/80 bg-white/65 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white disabled:cursor-wait disabled:opacity-60 dark:border-slate-700/60 dark:bg-slate-900/55 dark:text-slate-200 dark:hover:bg-slate-800/80"
                 >
                   {action.icon}
                   {action.label}

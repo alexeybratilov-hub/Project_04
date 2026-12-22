@@ -1,4 +1,4 @@
-# Сборка десктопного приложения «ОТ-База» на WebView2 (без браузера и localhost).
+﻿# Сборка десктопного приложения «ОТ-База» на WebView2 (без браузера и localhost).
 #
 # Требуется: Windows + .NET Framework 4.x + Microsoft Edge WebView2 Runtime
 # (есть в Windows 10/11 вместе с Edge). MinGW не нужен.

@@ -99,6 +99,8 @@ import { excelService } from './services/excelService';
 import { archiveExistingDocManually, isGeneratedDocFromTab } from './services/generatedDocsService';
 import { reorderArray, reorderTabColumns } from './utils/reorderUtils';
 import { documentStorageService } from './services/documentStorageService';
+import { portablePackageService } from './services/portablePackageService';
+import { createPortableArchive } from './services/portableArchiveService';
 
 export default function App() {
   const { showToast } = useToast();
@@ -1349,6 +1351,23 @@ export default function App() {
     }
   };
 
+  const handleQuickPortableArchive = async () => {
+    try {
+      const result = await createPortableArchive(latestDbRef.current);
+      portablePackageService.triggerBlobDownload(result.blob, result.fileName);
+      const manifest = result.manifest;
+      let text =
+        `Архив «${result.fileName}» собран: организаций — ${manifest.counts.entities}, ` +
+        `строк — ${manifest.counts.rows}, документов — ${manifest.includedDocuments.length}.`;
+      if (manifest.missingDocuments.length > 0) {
+        text += ` Недоступно документов: ${manifest.missingDocuments.length} (см. manifest.json).`;
+      }
+      showToast(text, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Не удалось собрать архив для переноса', 'error');
+    }
+  };
+
   // ===================== LEGAL ENTITIES OPERATIONS =====================
 
   const handleSelectEntity = (entityId: string) => {
@@ -1990,6 +2009,7 @@ export default function App() {
           }}
           onOpenGeneratedDocs={() => setIsGeneratedDocsOpen(true)}
           onOpenBackup={() => setIsBackupOpen(true)}
+          onQuickArchive={handleQuickPortableArchive}
           onOpenWorkspaceModal={() => setIsWorkspaceModalOpen(true)}
           onOpenRelationsAudit={() => {
             setIsRelationsAuditMode(true);

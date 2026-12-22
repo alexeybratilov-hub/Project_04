@@ -283,4 +283,13 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
 - **Модули и правила:** новый модуль `training` («Обучение и стажировка», вкладка `tab_training`, 10 колонок); правила `internship` (при programu стажировки) и `psych_exam` (при psych-коде), периодicityFromProfile для медосмотров; `resolveEmployeeContext` читает новые поля должности. `native/modules.json` не расширялся — нативный WinForms-клиент не входит в объём этого обновления.
 - **АВТОМАТИЗАЦИЯ:** `automationImportService.ts` (листы СПИСОК + ДАННЫЕ, даты, дубли, отчёт, идемпотентное применение), кнопка в `ExcelImportModal.tsx`; `templateContextService.ts` (алиасы {{...}} и вычисляемые теги), `automationDocxTemplates.ts` (10 встроенных DOCX). Исправлен баг OOXML-парсера с самозакрывающимися `<c .../>`/`<xf .../>` (сдвиг колонок в `Exel.xlsm`).
 - **Локальные данные:** `D:/project_04/local-data/ot_database.automation.json` (вне git): 50 сотрудников после склейки дублей, 25 должностей; источник `D:/project_04/АВТОМАТИЗАЦИЯ/Exel.xlsm` не изменяется.
-- **Проверки:** `pnpm lint` — 0 ошибок; `pnpm test` (threads) — 38 файлов / 364 тест; `pnpm build` — успешно; нативный selftest — 77 OK (не менялся).
+- **Проверки:** `pnpm lint` — 0 ошибок; `pnpm test` (threads) — 39 файлов / 370 тестов; `pnpm build` — успешно; нативный selftest — 77 OK (не менялся).
+
+
+## 15. Обновление 22.12.2026: переносной ZIP и WebView2 EXE для флешки
+
+- `src/services/portableArchiveService.ts`: `createPortableArchive(state, now?)` (fflate ZIP: `ot_database.json` через `sanitizeDatabaseForExport`, `settings.json`, `manifest.json`, `README.txt`, `documents/<entityId>/<relativePath>`; документы читаются через `documentStorageService.readDocumentBlob`, недоступные попадают в `missingDocuments`), `inspectPortableArchive` (проверка manifest/format/version, `inspectDatabaseBackupText`, защита путей), `restorePortableArchiveDocuments`, `attachPortableDocumentsToState` (fallback dataBase64 для браузера).
+- `BackupModal.tsx`: блок «Архив для переноса „одной кнопкой“», dropzone принимает `.json` и `.zip`, предпросмотр показывает документы архива; после restore документы пишутся на диск или прикладываются в реестр. `DashboardView`/`App`: quick-action «Архив для переноса».
+- `build_desktop_exe.ps1` сохранён в UTF-8 с BOM (Windows PowerShell 5.1 корректно читает кириллицу); актуальный `public/app.html` собирается `pnpm run build:desktop-html`.
+- Артефакты (вне git): `release/OT-Baza-Portable/ОТ-База.exe` (3,6 МБ), `data/ot_database.json` (50 сотрудников/25 должностей), `README.txt`, `WebView2-Runtime/MicrosoftEdgeWebView2Setup.exe`, ZIP `release/OT-Baza-Portable-2026-12-22.zip`. EXE проверен через WebView2 remote debugging: UI загрузился, архив собран (440 726 байт).
+- Тесты: `portableArchiveService.test.ts` — 6. Итого 39 файлов / 370 тестов. Сборка: `pnpm lint` 0, `pnpm test` 370, `pnpm build`, `build:desktop-html`, `build_desktop_exe.ps1` — успешно.

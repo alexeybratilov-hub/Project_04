@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Database, Download, Upload, HardDrive, ShieldCheck, ArrowRight, Lock, Unlock, Eye, EyeOff
+  Database, Download, Upload, HardDrive, ShieldCheck, ArrowRight, Lock, Unlock, Eye, EyeOff, Archive
 } from 'lucide-react';
 import { DatabaseState } from '../types/database';
 import {
@@ -15,6 +15,16 @@ import {
   summarizeDatabaseState
 } from '../services/storageService';
 import { localApiClient } from '../services/localApiClient';
+import { documentStorageService } from '../services/documentStorageService';
+import {
+  attachPortableDocumentsToState,
+  createPortableArchive,
+  inspectPortableArchive,
+  PortableArchiveDocument,
+  PortableArchiveManifest,
+  restorePortableArchiveDocuments
+} from '../services/portableArchiveService';
+import { portablePackageService } from '../services/portablePackageService';
 import {
   AppButton,
   AppInput,
@@ -26,14 +36,17 @@ import {
 } from './ui';
 
 const BACKUP_FILE_RULE: FileValidationRule = {
-  allowedExtensions: ['.json'],
+  allowedExtensions: ['.json', '.zip'],
   allowedMimeTypes: [
     'application/json',
     'text/json',
     'text/plain',
-    'application/ld+json'
+    'application/ld+json',
+    'application/zip',
+    'application/x-zip-compressed',
+    'application/octet-stream'
   ],
-  formatLabel: '.json'
+  formatLabel: '.json или .zip'
 };
 
 interface BackupModalProps {
@@ -53,7 +66,13 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 }) => {
   const [isInspecting, setIsInspecting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isArchiveBuilding, setIsArchiveBuilding] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState<{
+    fileName: string;
+    manifest: PortableArchiveManifest;
+    documents: PortableArchiveDocument[];
+  } | null>(null);
   const [includeLlmApiKey, setIncludeLlmApiKey] = useState(false);
   const [encryptBackup, setEncryptBackup] = useState(false);
   const [exportPassphrase, setExportPassphrase] = useState('');
@@ -85,7 +104,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       setPendingEncrypted(null);
       setIsInspecting(false);
       setIsExporting(false);
+      setIsArchiveBuilding(false);
       setIsRestoring(false);
+      setPendingArchive(null);
       setIsDecrypting(false);
       setIsConfirmResetOpen(false);
       setIsResetting(false);
@@ -105,7 +126,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isConfirmResetOpen && !isRestoring && !isDecrypting) {
         e.preventDefault();
-        if (pendingImport) setPendingImport(null);
+        if (pendingImport) {
+          setPendingImport(null);
+          setPendingArchive(null);
+        }
         if (pendingEncrypted) {
           setPendingEncrypted(null);
           setDecryptPassphrase('');
@@ -168,6 +192,33 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     }
   };
 
+  const handleBuildPortableArchive = async () => {
+    if (isArchiveBuilding) return;
+    setIsArchiveBuilding(true);
+    setStatusMessage(null);
+    try {
+      const result = await createPortableArchive(databaseState);
+      portablePackageService.triggerBlobDownload(result.blob, result.fileName);
+      const manifest = result.manifest;
+      let text =
+        'Архив «' + result.fileName + '» собран: организаций — ' + manifest.counts.entities +
+        ', строк — ' + manifest.counts.rows +
+        ', документов в ZIP — ' + manifest.includedDocuments.length + '.';
+      if (manifest.missingDocuments.length > 0) {
+        text += ' Недоступно документов: ' + manifest.missingDocuments.length + ' (перечислены в manifest.json).';
+      }
+      text += ' API-ключ LLM в архив не включён.';
+      setStatusMessage({ text });
+    } catch (err: any) {
+      setStatusMessage({
+        text: err?.message || 'Не удалось собрать архив для переноса',
+        isError: true
+      });
+    } finally {
+      setIsArchiveBuilding(false);
+    }
+  };
+
   const handleDiskSnapshot = async () => {
     const res = await localApiClient.createDiskBackup();
     if (res.ok) {
@@ -181,9 +232,23 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     setIsInspecting(true);
     setStatusMessage(null);
     setPendingImport(null);
+    setPendingArchive(null);
     setPendingEncrypted(null);
     setDecryptPassphrase('');
     try {
+      const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+      const isZip = file.name.toLowerCase().endsWith('.zip') ||
+        (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b);
+      if (isZip) {
+        const inspection = inspectPortableArchive(await file.arrayBuffer(), file.name);
+        setPendingArchive({
+          fileName: file.name,
+          manifest: inspection.manifest,
+          documents: inspection.documents
+        });
+        setPendingImport(inspection.preview);
+        return;
+      }
       const preview = await storageService.inspectDatabaseBackupFile(file);
       setPendingImport(preview);
     } catch (err: any) {
@@ -217,6 +282,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       const preview = inspectDatabaseBackupText(plaintext, pendingEncrypted.fileName);
       setDecryptPassphrase('');
       setPendingEncrypted(null);
+      setPendingArchive(null);
       setPendingImport(preview);
     } catch (err: any) {
       setStatusMessage({
@@ -230,6 +296,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
   const handleRejectBackupFile = useCallback((message: string) => {
     setPendingImport(null);
+    setPendingArchive(null);
     setPendingEncrypted(null);
     setStatusMessage({ text: message, isError: true });
   }, []);
@@ -252,14 +319,35 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     setIsRestoring(true);
     setStatusMessage(null);
     try {
-      const result = await onRestoreDatabase(pendingImport.normalizedState);
+      const archiveDocs = pendingArchive?.documents || [];
+      const hasDiskStorage = documentStorageService.hasDiskStorage();
+      // В браузере без рабочей папки файлы некуда записать — вкладываем их в записи реестра.
+      // На desktop/file-handle документы после восстановления базы пишутся на диск.
+      let stateForRestore = pendingImport.normalizedState;
+      if (archiveDocs.length > 0 && !hasDiskStorage) {
+        stateForRestore = attachPortableDocumentsToState(stateForRestore, archiveDocs);
+      }
+      const result = await onRestoreDatabase(stateForRestore);
       if (result.ok) {
         const backupNote = result.backupFileName
           ? ` Резервная копия текущей базы: ./data/backups/${result.backupFileName}.`
           : ' Резервная копия текущей базы сохранена перед заменой.';
+        let docsNote = '';
+        if (archiveDocs.length > 0) {
+          if (hasDiskStorage) {
+            const docResult = await restorePortableArchiveDocuments(archiveDocs);
+            docsNote = ` Документов из архива записано на диск: ${docResult.saved} из ${archiveDocs.length}.`;
+            if (docResult.failed.length > 0) {
+              docsNote += ` Не удалось записать: ${docResult.failed.length} (${docResult.failed.slice(0, 2).map((f) => f.relativePath).join(', ')}).`;
+            }
+          } else {
+            docsNote = ` Документов из архива приложено к записям реестра: ${archiveDocs.length} (браузерный режим).`;
+          }
+        }
         setPendingImport(null);
+        setPendingArchive(null);
         setStatusMessage({
-          text: `База данных успешно восстановлена!${backupNote}`
+          text: `База данных успешно восстановлена!${backupNote}${docsNote}`
         });
       } else {
         setStatusMessage({
@@ -288,10 +376,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       <AppModal
         isOpen={isOpen}
         onClose={() => {
-          if (!isRestoring && !isDecrypting && !isExporting) onClose();
+          if (!isRestoring && !isDecrypting && !isExporting && !isArchiveBuilding) onClose();
         }}
-        closeDisabled={isRestoring || isDecrypting || isExporting}
-        closeOnEscape={!pendingImport && !pendingEncrypted && !isRestoring && !isDecrypting}
+        closeDisabled={isRestoring || isDecrypting || isExporting || isArchiveBuilding}
+        closeOnEscape={!pendingImport && !pendingEncrypted && !isRestoring && !isDecrypting && !isArchiveBuilding}
         size="2xl"
         heightClass="max-h-[90vh]"
         bodyScroll
@@ -301,7 +389,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         title="Резервное копирование и обслуживание базы"
         subtitle="Снимок всех юридических лиц, таблиц, связей, шаблонов и тегов"
         footer={
-          <AppButton variant="secondary" onClick={onClose} disabled={isRestoring || isDecrypting || isExporting}>
+          <AppButton variant="secondary" onClick={onClose} disabled={isRestoring || isDecrypting || isExporting || isArchiveBuilding}>
             Закрыть
           </AppButton>
         }
@@ -462,6 +550,25 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 </StatusBanner>
               )}
 
+              {pendingArchive && (
+                <StatusBanner variant="info" compact>
+                  <div className="text-[11px] leading-snug space-y-1">
+                    <div>
+                      <strong>Переносной архив:</strong> {pendingArchive.fileName} · документов в ZIP: {pendingArchive.documents.length}.
+                      {pendingArchive.manifest.missingDocuments.length > 0 && (
+                        <> Не вошло документов при сборке: {pendingArchive.manifest.missingDocuments.length}.</>
+                      )}
+                    </div>
+                    <div className="text-slate-500 dark:text-slate-400">
+                      После подтверждения база будет восстановлена, а доступные документы из архива —
+                      {documentStorageService.hasDiskStorage()
+                        ? ' записаны в рабочую папку приложения.'
+                        : ' приложены к записям реестра (браузерный режим).'}
+                    </div>
+                  </div>
+                </StatusBanner>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <AppButton
                   variant="secondary"
@@ -477,7 +584,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   <AppButton
                     variant="secondary"
                     size="md"
-                    onClick={() => setPendingImport(null)}
+                    onClick={() => {
+                      setPendingImport(null);
+                      setPendingArchive(null);
+                    }}
                     disabled={isRestoring}
                   >
                     Отмена
@@ -496,6 +606,30 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             </div>
           ) : (
             <>
+              <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3 min-w-0">
+                  <Archive className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                      Архив для переноса «одной кнопкой»
+                    </h3>
+                    <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300 mt-0.5">
+                      Один ZIP: вся база со всеми юрлицами, таблицами, шаблонами, настройками и сгенерированными документами. API-ключ LLM не включается. Архивировать можно и для резервной копии, и для переноса на другой ПК или флешку.
+                    </p>
+                  </div>
+                </div>
+                <AppButton
+                  variant="primary"
+                  size="md"
+                  onClick={() => void handleBuildPortableArchive()}
+                  disabled={isArchiveBuilding || isExporting || isRestoring || isInspecting}
+                  icon={<Archive className="w-3.5 h-3.5" />}
+                  className="shrink-0"
+                >
+                  {isArchiveBuilding ? 'Собираю архив...' : 'Собрать архив для переноса'}
+                </AppButton>
+              </div>
+
               {isNative && (
                 <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-4">
                   <div>
@@ -632,11 +766,11 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 <div className="min-w-0 pointer-events-none">
                   <h3 className="font-semibold text-slate-800 dark:text-slate-200 text-sm">
                     {isDragOver
-                      ? 'Отпустите .json файл резервной копии'
-                      : 'Восстановить базу из файла (.JSON)'}
+                      ? 'Отпустите .json или .zip файл'
+                      : 'Восстановить базу из файла (.JSON или .zip)'}
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Перетащите файл .json сюда или нажмите для выбора. Проверяет формат, версию и целостность, показывает сводку и создаёт бэкап перед заменой.
+                    Перетащите бэкап .json или переносной архив .zip сюда или нажмите для выбора. Проверяет формат, версию и целостность, показывает сводку и создаёт бэкап перед заменой.
                   </p>
                 </div>
                 <span className="px-4 py-2 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700 font-semibold rounded-lg flex items-center gap-1.5 shrink-0 transition-colors pointer-events-none">

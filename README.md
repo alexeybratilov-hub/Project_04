@@ -34,7 +34,7 @@ pnpm preview      # http://localhost:4173
 
 ```bash
 pnpm lint         # tsc --noEmit (strict)
-pnpm test         # vitest run --pool=threads (364 тест, 38 файлов)
+pnpm test         # vitest run --pool=threads (370 тестов, 39 файлов)
 pnpm build        # vite build
 pnpm check        # lint + test + build
 ```
@@ -296,7 +296,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\ot-db-transfer.ps1 `
 powershell -ExecutionPolicy Bypass -File .\build_desktop_exe.ps1
 ```
 
-- Внутри EXE: интерфейс приложения, SDK WebView2 и нативный загрузчик — всё в одном файле (≈7 МБ).
+- Внутри EXE: интерфейс приложения, SDK WebView2 и нативный загрузчик — всё в одном файле (текущая сборка ≈3,6 МБ по данным Windows).
 - Используется установленный в Windows компонент **Microsoft Edge WebView2 Runtime** (входит в Windows 10/11 вместе с Edge).
 - Данные лежат **рядом с программой**: `data/ot_database.json`, резервные копии `data/backups/`, документы `documents/`. Папка переносится вместе с EXE, диалоги выбора папки не нужны.
 - Служебные папки `.runtime/` и `.webview2/` создаются автоматически; если папка программы защищена от записи, приложение переходит во временную.
