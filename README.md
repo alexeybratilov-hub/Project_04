@@ -82,6 +82,7 @@ docs/                     — исследовательские артефак�
 - [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — архитектура, карта модулей, модель данных, команды.
 - [`DECISIONS.md`](DECISIONS.md) — зафиксированные архитектурные решения и их причины.
 - [`HANDOFF.md`](HANDOFF.md) — статус работ, что проверено, ограничения среды.
+- [`RETROSPECTIVE.md`](RETROSPECTIVE.md) — разбор ошибок и задержек сессии, правила и чек-лист перед сдачей.
 - [`ROADMAP.md`](ROADMAP.md) / [`TASKS.md`](TASKS.md) — план этапов и трекер задач.
 - [`AGENTS.md`](AGENTS.md) — правила работы команды над проектом.
 - [`UX_CONCEPT.md`](UX_CONCEPT.md), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`UI_ACCEPTANCE.md`](UI_ACCEPTANCE.md) — концепция редизайна и критерии приёмки (этапы D-2–D-5 реализованы в веб-интерфейсе; живая браузерная матрица D-6 — в работе).
