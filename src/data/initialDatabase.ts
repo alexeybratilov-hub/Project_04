@@ -23,7 +23,16 @@ export const INITIAL_TABS: Tab[] = [
         relation: { masterTabId: 'tab_factors', masterColumnId: 'fac_name' },
         width: 240
       },
-      { id: 'pos_ppe_norm', name: 'Норма СИЗ (766н)', type: 'text', width: 260 }
+      { id: 'pos_ppe_norm', name: 'Норма СИЗ (766н)', type: 'text', width: 260 },
+      { id: 'pos_category', name: 'Статус (ИТР / Офис / Рабочий)', type: 'select', options: ['ИТР', 'Офис', 'Рабочий'], width: 150 },
+      { id: 'pos_eb_group', name: 'Группа по ЭБ', type: 'text', width: 110 },
+      { id: 'pos_briefing_program', name: 'Программа инструктажа на РМ', type: 'text', width: 280 },
+      { id: 'pos_internship_program', name: 'Программа стажировки', type: 'text', width: 280 },
+      { id: 'pos_harmfulness', name: 'Вредность (по данным организации)', type: 'text', width: 150 },
+      { id: 'pos_med_periodicity', name: 'Периодичность МО', type: 'select', options: ['нет', '1 раз в год', '1 раз в 2 года'], width: 160 },
+      { id: 'pos_psych', name: 'Психиатрия (код/основание)', type: 'text', width: 170 },
+      { id: 'pos_sout_card', name: 'Карта СОУТ', type: 'text', width: 120 },
+      { id: 'pos_risk_card', name: 'Карта риска', type: 'text', width: 120 }
     ],
     rows: [
       { id: 'pos_1', pos_title: 'Электрогазосварщик 5 разряда', pos_dept: 'Производственный цех №1', pos_salary: 82000, pos_code: '19756', pos_sout_class: '3.2 (вредный 2 ст.)', pos_vacation_extra: 7, pos_factors: 'Аэрозоли фиброгенного действия (сварочный аэрозоль)', pos_ppe_norm: 'Костюм сварщика огнестойкий (1 комплект/12 мес.); Щиток защитный сварочный с автозатемнением (1 шт./24 мес.)' },
@@ -61,7 +70,20 @@ export const INITIAL_TABS: Tab[] = [
       },
       { id: 'emp_hire_date', name: 'Дата приема', type: 'date', width: 130 },
       { id: 'emp_snils', name: 'СНИЛС', type: 'text', width: 140 },
-      { id: 'emp_briefing_status', name: 'Статус инструктажа', type: 'select', options: ['Пройден в срок', 'Требуется повторный', 'Назначен'], width: 170 }
+      { id: 'emp_briefing_status', name: 'Статус инструктажа', type: 'select', options: ['Пройден в срок', 'Требуется повторный', 'Назначен'], width: 170 },
+      { id: 'emp_list_no', name: '№ по списку', type: 'number', width: 90 },
+      { id: 'emp_birth_date', name: 'Дата рождения', type: 'date', width: 130 },
+      { id: 'emp_manager', name: 'Руководитель', type: 'text', width: 260 },
+      { id: 'emp_phone', name: 'Телефон', type: 'text', width: 150 },
+      { id: 'emp_gender', name: 'Пол', type: 'select', options: ['муж', 'жен'], width: 90 },
+      { id: 'emp_briefing_date', name: 'Дата инструктажа', type: 'date', width: 130 },
+      { id: 'emp_knowledge_check', name: 'Проверка знаний', type: 'text', width: 160 },
+      { id: 'emp_med_type', name: 'Вид МО', type: 'select', options: ['нет', 'предварительный', 'периодический', 'внеочередной'], width: 150 },
+      { id: 'emp_pso', name: 'ПСО', type: 'text', width: 140 },
+      { id: 'emp_med_referral_date', name: 'Дата выдачи направления на МО', type: 'date', width: 170 },
+      { id: 'emp_med_exam_date', name: 'Дата проведения МО', type: 'date', width: 150 },
+      { id: 'emp_eb_group', name: 'Группа по ЭБ', type: 'text', width: 110 },
+      { id: 'emp_note', name: 'Примечание', type: 'text', width: 220 }
     ],
     rows: [
       { id: 'emp_1', emp_tab_num: '0101', emp_fio: 'Иванов Сергей Петрович', emp_pos: 'Электрогазосварщик 5 разряда', emp_dept: 'Производственный цех №1', emp_hire_date: '2023-04-12', emp_snils: '142-876-231 09', emp_briefing_status: 'Пройден в срок' },
@@ -128,7 +150,11 @@ export const INITIAL_TABS: Tab[] = [
       { id: 'med_last_date', name: 'Дата последнего МО', type: 'date', width: 140 },
       { id: 'med_next_date', name: 'Дата очередного МО', type: 'date', width: 140 },
       { id: 'med_conclusion', name: 'Заключение профпатолога', type: 'select', options: ['Годен без ограничений', 'Годен с ограничениями', 'Нуждается в дообследовании', 'Не годен к работе'], width: 190 },
-      { id: 'med_status', name: 'Допуск к работе', type: 'boolean', width: 130 }
+      { id: 'med_status', name: 'Допуск к работе', type: 'boolean', width: 130 },
+      { id: 'med_kind', name: 'Вид МО', type: 'select', options: ['предварительный', 'периодический', 'внеочередной', 'психиатрическое освидетельствование'], width: 210 },
+      { id: 'med_referral_date', name: 'Дата направления', type: 'date', width: 140 },
+      { id: 'med_exam_date', name: 'Дата проведения', type: 'date', width: 140 },
+      { id: 'med_provider', name: 'Медицинская организация', type: 'text', width: 220 }
     ],
     rows: [
       { id: 'med_1', med_worker: 'Иванов Сергей Петрович', med_pos: 'Электрогазосварщик 5 разряда', med_factor: 'Аэрозоли фиброгенного действия (сварочный аэрозоль)', med_last_date: '2025-05-14', med_next_date: '2026-05-14', med_conclusion: 'Годен без ограничений', med_status: true },
@@ -206,6 +232,39 @@ export const INITIAL_TABS: Tab[] = [
       { id: 'inst_2', inst_worker: 'Смирнов Алексей Викторович', inst_pos: 'Слесарь-ремонтник 4 разряда', inst_type: 'Повторный', inst_date: '2025-11-20', inst_instructor: 'Григорьев А. П. (Нач. цеха)', inst_doc_number: 'Ж-2025/115' },
       { id: 'inst_3', inst_worker: 'Попова Елена Сергеевна', inst_pos: 'Маляр по металлу', inst_type: 'Первичный на рабочем месте', inst_date: '2024-05-20', inst_instructor: 'Григорьев А. П. (Нач. цеха)', inst_doc_number: 'Ж-2024/048' }
     ],
+    attachedDocs: []
+  },
+  {
+    id: 'tab_training',
+    moduleId: 'training',
+    name: 'Обучение и стажировка',
+    description: 'Обучение по охране труда, стажировка на рабочем месте и допуск к самостоятельной работе',
+    columns: [
+      {
+        id: 'trn_worker',
+        name: 'ФИО работника',
+        type: 'relation',
+        relation: { masterTabId: 'tab_employees', masterColumnId: 'emp_fio' },
+        required: true,
+        width: 230
+      },
+      {
+        id: 'trn_pos',
+        name: 'Должность (профессия)',
+        type: 'relation',
+        relation: { masterTabId: 'tab_positions', masterColumnId: 'pos_title' },
+        width: 210
+      },
+      { id: 'trn_kind', name: 'Вид обучения', type: 'select', options: ['Стажировка', 'Обучение по охране труда', 'Проверка знаний', 'Допуск к самостоятельной работе'], width: 190 },
+      { id: 'trn_program', name: 'Программа обучения', type: 'text', width: 280 },
+      { id: 'trn_start_date', name: 'Дата начала', type: 'date', width: 130 },
+      { id: 'trn_end_date', name: 'Дата окончания', type: 'date', width: 130 },
+      { id: 'trn_mentor', name: 'Руководитель стажировки / наставник', type: 'text', width: 240 },
+      { id: 'trn_result', name: 'Результат', type: 'select', options: ['Назначено', 'В процессе', 'Пройдено', 'Не пройдено'], width: 140 },
+      { id: 'trn_doc', name: 'Протокол / приказ', type: 'text', width: 190 },
+      { id: 'trn_next_date', name: 'Следующая проверка знаний', type: 'date', width: 160 }
+    ],
+    rows: [],
     attachedDocs: []
   },
   {

@@ -37,6 +37,7 @@ interface ExcelImportModalProps {
   onCommitImportNewTab: (sheetName: string, columns: Column[], rows: Record<string, any>[]) => void;
   onCommitImportExistingTab: (tabId: string, rows: Record<string, any>[]) => void;
   onCommitOneCZupImport?: (payload: { createdPositions: Row[]; employeeRows: Row[] }) => void;
+  onCommitAutomationImport?: (file: File) => Promise<void>;
 }
 
 export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
@@ -46,7 +47,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   allTabs,
   onCommitImportNewTab,
   onCommitImportExistingTab,
-  onCommitOneCZupImport
+  onCommitOneCZupImport,
+  onCommitAutomationImport
 }) => {
   const [mode, setMode] = useState<'existing' | 'new'>('existing');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -61,6 +63,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   const [autoCreatePositions, setAutoCreatePositions] = useState<boolean>(true);
   const [isCommitting, setIsCommitting] = useState<boolean>(false);
   const [isConfirmCloseOpen, setIsConfirmCloseOpen] = useState<boolean>(false);
+  const [isAutomationBusy, setIsAutomationBusy] = useState<boolean>(false);
 
   const isEmployeesTarget = currentTab.moduleId === 'employees' || currentTab.id === 'tab_employees';
 
@@ -320,7 +323,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   };
 
   const requestClose = () => {
-    if (isParsing || isCommitting) return;
+    if (isParsing || isCommitting || isAutomationBusy) return;
     if (currentSheetData) {
       setIsConfirmCloseOpen(true);
       return;
@@ -328,12 +331,27 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     onClose();
   };
 
+  const handleAutomationFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !onCommitAutomationImport) return;
+    setIsAutomationBusy(true);
+    setErrorMsg(null);
+    try {
+      await onCommitAutomationImport(file);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Не удалось импортировать книгу АВТОМАТИЗАЦИЯ');
+    } finally {
+      setIsAutomationBusy(false);
+      event.target.value = '';
+    }
+  };
+
   return (
     <>
     <AppModal
       isOpen={isOpen}
       onClose={requestClose}
-      closeDisabled={isParsing || isCommitting}
+      closeDisabled={isParsing || isCommitting || isAutomationBusy}
       size="4xl"
       heightClass="max-h-[90vh]"
       bodyScroll
@@ -377,6 +395,32 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       }
     >
       <>
+        {onCommitAutomationImport && (
+          <div className="flex flex-col gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/20 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">Импорт книги «АВТОМАТИЗАЦИЯ» (Exel.xlsm)</div>
+              <p className="mt-0.5 break-words text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                Два листа: «СПИСОК» (сотрудники) + «ДАННЫЕ» (25 должностей: ЭБ, программы инструктажа и стажировки, вредность, периодичность МО, психиатрия, карточки СОУТ/рисков). Повторный импорт обновляет записи, а не дублирует их.
+              </p>
+            </div>
+            <label
+              className={
+                'inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-emerald-700 px-3 py-2 text-center text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800 ' +
+                (isAutomationBusy || isParsing || isCommitting ? 'pointer-events-none opacity-50' : '')
+              }
+            >
+              {isAutomationBusy ? 'Импорт…' : 'Выбрать Exel.xlsm'}
+              <input
+                type="file"
+                accept=".xlsm,.xlsx"
+                className="sr-only"
+                disabled={isAutomationBusy || isParsing || isCommitting}
+                onChange={(event) => void handleAutomationFile(event)}
+              />
+            </label>
+          </div>
+        )}
+
         {/* Mode Selector */}
         <div className="grid grid-cols-2 gap-3 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-medium">
           <button

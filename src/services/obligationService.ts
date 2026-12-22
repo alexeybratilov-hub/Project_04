@@ -224,13 +224,45 @@ export function resolveEmployeeContext(tabs: Tab[], employeeRow: Row): EmployeeC
   const parsedPpe = rawPpeSummary ? parsePpeSummaryItem(rawPpeSummary) : undefined;
   const defaultPpe = parsedPpe || catalogPreset?.ppeItems[0];
 
+  // Профиль должности из листа «ДАННЫЕ»: эти данные организации приоритетнее эвристики 29н/766н.
+  const readProfile = (id: string, nameRegex: RegExp): string => {
+    const column =
+      positionsTab.columns.find((col) => col.id === id) ||
+      positionsTab.columns.find((col) => nameRegex.test(col.name));
+    return column ? String(positionRow[column.id] ?? '').trim() : '';
+  };
+  const meaningful = (raw: string): string | undefined => {
+    const value = raw.trim();
+    if (!value) return undefined;
+    return ['нет', 'no', 'none', '-', '—'].includes(value.toLowerCase()) ? undefined : value;
+  };
+  const briefingProgram = meaningful(readProfile('pos_briefing_program', /программ.*инструктаж/i));
+  const internshipProgram = meaningful(readProfile('pos_internship_program', /программ.*стажиров/i));
+  const harmfulnessRaw = meaningful(readProfile('pos_harmfulness', /вредность/i));
+  const medPeriodicityRaw = meaningful(readProfile('pos_med_periodicity', /периодичность\s*мо/i));
+  const psychCode = meaningful(readProfile('pos_psych', /психиатр/i));
+  const positionCategory = meaningful(readProfile('pos_category', /статус|категори/i));
+  const ebGroup = meaningful(readProfile('pos_eb_group', /группа.*эб/i));
+  const soutCard = meaningful(readProfile('pos_sout_card', /карта\s*соут/i));
+  const riskCard = meaningful(readProfile('pos_risk_card', /карта\s*риск/i));
+
   return {
     positionTitle,
     soutClass: normalizeSoutClass(positionRow[soutColId]),
     harmfulFactor,
     factorCode29n,
     ppeNormSummary,
-    defaultPpe
+    defaultPpe,
+    positionCategory,
+    ebGroup,
+    briefingProgram,
+    internshipProgram,
+    harmfulness: harmfulnessRaw || harmfulFactor,
+    medPeriodicity: medPeriodicityRaw,
+    medPeriodicityMonths: parseMedPeriodicityMonths(medPeriodicityRaw),
+    psychCode,
+    soutCard,
+    riskCard
   };
 }
 
@@ -254,14 +286,46 @@ export function ruleApplies(rule: ObligationRule, context: EmployeeContext): boo
     if (!context.soutClass) return false;
     if (!condition.soutClassIn.includes(context.soutClass)) return false;
   }
+  if (condition.requireProfileFields?.length) {
+    for (const field of condition.requireProfileFields) {
+      const value = context[field];
+      if (field === 'medPeriodicityMonths') {
+        if (typeof value !== 'number' || value <= 0) return false;
+      } else {
+        const normalized = String(value ?? '').trim().toLowerCase();
+        if (!normalized || ['нет', 'no', 'none', '-', '—'].includes(normalized)) return false;
+      }
+    }
+  }
   return true;
 }
 
-/** Периодичность требования с учётом класса условий труда. */
+/** Преобразует «1 раз в год» / «1 раз в 2 года» из профиля должности в месяцы. */
+export function parseMedPeriodicityMonths(raw: unknown): number | undefined {
+  const value = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!value || value === 'нет') return undefined;
+  if (/2\s*год|два\s*год|24\s*мес/.test(value)) return 24;
+  if (/3\s*год|36\s*мес/.test(value)) return 36;
+  if (/1\s*раз\s*в\s*год|1\s*год|12\s*мес|ежегод/.test(value)) return 12;
+  if (/^\d+$/.test(value)) {
+    const months = Number(value);
+    return months === 12 || months === 24 || months === 36 ? months : undefined;
+  }
+  return undefined;
+}
+
+/** Периодичность требования с учётом профиля должности и класса условий труда. */
 export function resolvePeriodicity(
   rule: ObligationRule,
   context: EmployeeContext
 ): number | undefined {
+  if (
+    rule.periodicityFromProfile &&
+    typeof context.medPeriodicityMonths === 'number' &&
+    context.medPeriodicityMonths > 0
+  ) {
+    return context.medPeriodicityMonths;
+  }
   if (rule.periodicityBySoutClass && context.soutClass) {
     const byClass = rule.periodicityBySoutClass[context.soutClass];
     if (typeof byClass === 'number') return byClass;
@@ -293,7 +357,14 @@ function ruleToObligation(params: {
   createdAt: string;
 }): EmployeeObligation {
   const { rule, employeeRowId, eventDateIso, event, context, createdAt } = params;
-  const dueDate = addDaysIso(eventDateIso, rule.offsetDays);
+  const profilePeriodicity =
+    typeof context.medPeriodicityMonths === 'number' && context.medPeriodicityMonths > 0
+      ? context.medPeriodicityMonths
+      : undefined;
+  const dueDate =
+    rule.firstDueFromProfilePeriodicity && profilePeriodicity
+      ? addMonthsIso(eventDateIso, profilePeriodicity)
+      : addDaysIso(eventDateIso, rule.offsetDays);
   return {
     id: buildEventObligationId(employeeRowId, rule.id, event),
     employeeRowId,

@@ -4,6 +4,7 @@ import {
   AuditLogEntry,
   AuditLogFieldChange,
   DatabaseState,
+  DocumentTemplate,
   LegalEntity,
   LegalEntityProfile,
   Tab,
@@ -15,6 +16,7 @@ import {
   INITIAL_SHARED_NORMATIVE_DOCS
 } from '../data/initialDatabase';
 import { BUILT_IN_TEMPLATES } from '../data/builtInTemplates';
+import { AUTOMATION_DOCX_TEMPLATES } from '../data/automationDocxTemplates';
 import { normalizeLLMConfig } from '../data/llmProviders';
 import {
   getCurrentRevision,
@@ -861,6 +863,64 @@ function normalizeTabsDeadlineColumns(tabs: Tab[]): Tab[] {
   return anyTabChanged ? nextTabs : tabs;
 }
 
+const MIGRATION_COLUMN_IDS = new Set([
+  'pos_category', 'pos_eb_group', 'pos_briefing_program', 'pos_internship_program',
+  'pos_harmfulness', 'pos_med_periodicity', 'pos_psych', 'pos_sout_card', 'pos_risk_card',
+  'emp_list_no', 'emp_birth_date', 'emp_manager', 'emp_phone', 'emp_gender',
+  'emp_briefing_date', 'emp_knowledge_check', 'emp_med_type', 'emp_pso',
+  'emp_med_referral_date', 'emp_med_exam_date', 'emp_eb_group', 'emp_note',
+  'med_kind', 'med_referral_date', 'med_exam_date', 'med_provider'
+]);
+
+/**
+ * Аддитивная миграция существующих баз: добавляет только новые колонки из
+ * автоматизационного профиля, не трогая строки и не возвращая удалённые пользователем столбцы.
+ */
+function ensureKnownTabColumns(tabs: Tab[]): Tab[] {
+  let changed = false;
+  const next = tabs.map((tab) => {
+    const reference =
+      INITIAL_DATABASE_STATE.tabs.find((candidate) => candidate.id === tab.id) ||
+      INITIAL_DATABASE_STATE.tabs.find(
+        (candidate) => Boolean(candidate.moduleId) && candidate.moduleId === tab.moduleId
+      );
+    if (!reference) return tab;
+    const existing = new Set(tab.columns.map((column) => column.id));
+    const missing = reference.columns.filter(
+      (column) => MIGRATION_COLUMN_IDS.has(column.id) && !existing.has(column.id)
+    );
+    if (missing.length === 0) return tab;
+    changed = true;
+    return {
+      ...tab,
+      columns: [
+        ...tab.columns,
+        ...missing.map((column) => ({
+          ...column,
+          ...(column.options ? { options: [...column.options] } : {})
+        }))
+      ]
+    };
+  });
+  return changed ? next : tabs;
+}
+
+/** Добавляет новые встроенные DOCX-шаблоны АВТОМАТИЗАЦИЯ в уже существующие базы. */
+function ensureAutomationTemplates(templates: unknown): DocumentTemplate[] {
+  const base: DocumentTemplate[] = Array.isArray(templates)
+    ? (templates as DocumentTemplate[])
+    : BUILT_IN_TEMPLATES;
+  const existing = new Set<string>();
+  base.forEach((tpl) => {
+    existing.add(tpl.id);
+    if (tpl.builtInId) existing.add(tpl.builtInId);
+  });
+  const missing = AUTOMATION_DOCX_TEMPLATES.filter(
+    (tpl) => !existing.has(tpl.id) && !(tpl.builtInId && existing.has(tpl.builtInId))
+  );
+  return missing.length > 0 ? [...base, ...missing.map((tpl) => ({ ...tpl }))] : base;
+}
+
 export function normalizeDatabaseState(raw: any): DatabaseState {
   if (!raw || typeof raw !== 'object') {
     return INITIAL_DATABASE_STATE;
@@ -924,10 +984,12 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
   };
 
   if (entities.length === 0) {
-    const legacyTabs: Tab[] = normalizeTabsDeadlineColumns(
-      Array.isArray(raw.tabs) && raw.tabs.length > 0
-        ? raw.tabs
-        : INITIAL_DATABASE_STATE.tabs
+    const legacyTabs: Tab[] = ensureKnownTabColumns(
+      normalizeTabsDeadlineColumns(
+        Array.isArray(raw.tabs) && raw.tabs.length > 0
+          ? raw.tabs
+          : INITIAL_DATABASE_STATE.tabs
+      )
     );
     collectTabDocs(legacyTabs);
 
@@ -953,7 +1015,7 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
   } else {
     entities = entities.map((ent) => {
       const normalizedTabs = Array.isArray(ent.tabs)
-        ? moduleService.stampTabModules(normalizeTabsDeadlineColumns(ent.tabs))
+        ? ensureKnownTabColumns(moduleService.stampTabModules(normalizeTabsDeadlineColumns(ent.tabs)))
         : ent.tabs;
       if (Array.isArray(normalizedTabs)) {
         collectTabDocs(normalizedTabs);
@@ -972,6 +1034,11 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       sharedNormatives = [...INITIAL_SHARED_NORMATIVE_DOCS];
     }
   }
+
+  entities = entities.map((entity) => ({
+    ...entity,
+    templates: ensureAutomationTemplates(entity.templates)
+  }));
 
   const activeEntity =
     entities.find((e) => e.id === raw.activeEntityId) || entities[0];

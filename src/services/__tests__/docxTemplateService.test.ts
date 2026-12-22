@@ -204,7 +204,7 @@ describe('docxTemplateService (T-44)', () => {
       empTab.rows[0]
     );
 
-    expect(catalog.map((s) => s.id)).toEqual(['current_tab', 'user_tags', 'entity_system']);
+    expect(catalog.map((s) => s.id)).toEqual(['current_tab', 'user_tags', 'entity_system', 'automation_aliases']);
     expect(catalog[0].items.some((i) => i.tag === '{ФИО работника}' && i.exampleValue.includes('Иванов'))).toBe(true);
     expect(catalog[1].items.some((i) => i.tag === '{ФИО}')).toBe(true);
     expect(catalog[2].items.some((i) => i.tag === '{Организация}' && i.exampleValue.includes('Катания'))).toBe(true);

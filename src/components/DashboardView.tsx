@@ -119,6 +119,14 @@ function readinessLabel(percent: number): string {
   return 'Низкая';
 }
 
+function organizationsCountLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return count + ' организация';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return count + ' организации';
+  return count + ' организаций';
+}
+
 function stageIcon(moduleId: string) {
   if (moduleId === 'medical') return <Stethoscope className="h-4 w-4" />;
   if (moduleId === 'training') return <GraduationCap className="h-4 w-4" />;
@@ -219,7 +227,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ? 'Все организации'
     : activeEntity.profile.shortName || activeEntity.profile.fullName || 'Организация';
   const displaySubtitle = scopeAll
-    ? totals.entitiesCount + ' ' + (totals.entitiesCount === 1 ? 'организация' : 'организаций') + ' · общий обзор сроков, допусков и готовности'
+    ? organizationsCountLabel(totals.entitiesCount) + ' · общий обзор сроков, допусков и готовности'
     : (activeEntity.profile.fullName || '') + (activeEntity.profile.inn ? ' · ИНН ' + activeEntity.profile.inn : '');
   const showAsAllHint = totals.entitiesCount > 1 && scopeAll;
 

@@ -1179,7 +1179,7 @@ describe('T-48: System Deadline Control aggregation, filtering, target resolutio
        давало «Все организации (0) / Все таблицы (0)» и пустой селект организации. */
     const db: DatabaseState = JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE));
     expect(db.entities).toHaveLength(1);
-    expect(db.tabs).toHaveLength(7);
+    expect(db.tabs).toHaveLength(8);
     expect(
       db.tabs.some((tab) => tab.columns.some((col) => col.type === 'deadline_control'))
     ).toBe(false);
@@ -1192,7 +1192,7 @@ describe('T-48: System Deadline Control aggregation, filtering, target resolutio
     expect(options.entities[0].id).toBe(db.entities[0].id);
     expect(options.entities[0].name).toBe(db.entities[0].profile.shortName);
     expect(options.tabs.map((t) => t.id).sort()).toEqual(db.tabs.map((t) => t.id).sort());
-    expect(options.tabs).toHaveLength(7);
+    expect(options.tabs).toHaveLength(8);
 
     // «Сотрудники / записи» — идентификаторы строк этих же вкладок.
     const expectedIdentifiers = new Set<string>();
@@ -1210,7 +1210,7 @@ describe('T-48: System Deadline Control aggregation, filtering, target resolutio
     // Каскад сохранён: фильтр по организации не сужает набор вкладок, фильтр по вкладке — сужает.
     expect(
       getDeadlineFilterOptions(events, { entityId: db.entities[0].id }, db).tabs
-    ).toHaveLength(7);
+    ).toHaveLength(8);
     expect(
       getDeadlineFilterOptions(events, { entityId: 'all', tabId: 'tab_med' }, db).tabs.map(
         (t) => t.id

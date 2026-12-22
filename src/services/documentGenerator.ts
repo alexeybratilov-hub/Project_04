@@ -7,6 +7,7 @@ import {
   DocxRenderDiagnostic,
   DocxTagResolveOutcome
 } from './docxTemplateService';
+import { buildAutomationTagValues, normalizeTagLookupKey } from './templateContextService';
 
 export interface TemplateResolutionIssue {
   type: 'ambiguous' | 'not_found' | 'no_relations' | 'broken_tag';
@@ -60,7 +61,7 @@ export type MasterRowMatchResult =
   | { status: 'ambiguous'; matches: Row[]; matchedColumns: string[] }
   | { status: 'not_found'; matchedColumns: string[] };
 
-const PLACEHOLDER_REGEX = /\{([^{}\r\n]+)\}/g;
+const PLACEHOLDER_REGEX = /\{\{?([^{}\r\n]+?)\}?\}/g;
 
 function normalizeLookupValue(value: unknown): string {
   return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -201,6 +202,10 @@ export function createRowTagResolver(
     colTagMap.set(`{${col.name.replace(/\s+/g, '_')}}`, col);
   });
 
+  // Aliases from АВТОМАТИЗАЦИЯ/ТЕГИ.docx: {{ФИО}}, {{прием}}, {{дата_стажировки}}…
+  // They are resolved after bound tags and direct column names, so existing templates keep priority.
+  const automationTagValues = buildAutomationTagValues(row, currentTab, allTabs, options);
+
   const pushIssueOnce = (issue: TemplateResolutionIssue) => {
     const key = `${issue.type}::${issue.tagName}`;
     if (issueKeys.has(key)) return;
@@ -334,6 +339,17 @@ export function createRowTagResolver(
         return { known: true, value: '', isEmptyRowValue: true };
       }
       return { known: true, value: val };
+    }
+
+    // 2b. Aliases and computed values from the automation tag catalogue ({{...}} and {алиас}).
+    const aliasKey = normalizeTagLookupKey(tagName);
+    if (Object.prototype.hasOwnProperty.call(automationTagValues, aliasKey)) {
+      const aliasValue = automationTagValues[aliasKey];
+      if (String(aliasValue).trim() === '') {
+        emptyRowTags.add(tagName);
+        return { known: true, value: '', isEmptyRowValue: true };
+      }
+      return { known: true, value: aliasValue };
     }
 
     // 3. Built-in entity profile requisites

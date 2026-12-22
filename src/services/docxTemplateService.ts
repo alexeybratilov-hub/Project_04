@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Column, LegalEntityProfile, Row, Tab, Tag } from '../types/database';
 import { formatDeadlineCellDisplay } from './deadlineService';
+import { buildAutomationTagValues } from './templateContextService';
 
 export interface DocxInspectResult {
   detectedTags: string[];
@@ -30,13 +31,13 @@ export interface TagCatalogItem {
 }
 
 export interface TagCatalogSection {
-  id: 'current_tab' | 'user_tags' | 'entity_system';
+  id: 'current_tab' | 'user_tags' | 'entity_system' | 'automation_aliases';
   title: string;
   description: string;
   items: TagCatalogItem[];
 }
 
-const PLACEHOLDER_REGEX = /\{([^{}\r\n]+)\}/g;
+const PLACEHOLDER_REGEX = /\{\{?([^{}\r\n]+?)\}?\}/g;
 
 const ENTITY_SYSTEM_TAG_META: Array<{
   tag: string;
@@ -863,6 +864,23 @@ export const docxTemplateService = {
       sourceInfo: meta.tag === '{id}' ? 'Системный идентификатор' : 'Карточка организации'
     }));
 
+    const aliasSampleRow = sampleRow || targetTab.rows[0] || ({ id: '' } as Row);
+    const aliasValues = buildAutomationTagValues(aliasSampleRow, targetTab, allTabs, {});
+    const aliasKeys: Array<[string, string]> = [
+      ['{{№}}', '№'], ['{{ФИО}}', 'ФИО'], ['{{подразделение}}', 'подразделение'], ['{{должность}}', 'должность'],
+      ['{{прием}}', 'прием'], ['{{ДР}}', 'ДР'], ['{{руководитель}}', 'руководитель'], ['{{дата}}', 'дата'],
+      ['{{дата_стажировки}}', 'дата_стажировки'], ['{{СНИЛС}}', 'СНИЛС'], ['{{СТАЖ}}', 'СТАЖ'], ['{{ПОЛ}}', 'ПОЛ'],
+      ['{{ВИДМО}}', 'ВИДМО'], ['{{инструктаж}}', 'инструктаж'], ['{{программа стажировки}}', 'программа_стажировки'],
+      ['{{программа инструктажа}}', 'программа_инструктажа'], ['{{ФАКТОРЫ}}', 'ФАКТОРЫ'], ['{{СОУТ}}', 'СОУТ'], ['{{РИСК}}', 'РИСК']
+    ];
+    const automationAliasItems: TagCatalogItem[] = aliasKeys.map(([tag, key]) => ({
+      tag,
+      label: tag.replace(/[{}]/g, ''),
+      description: 'Тег из ТЕГИ.docx (АВТОМАТИЗАЦИЯ); работает также с одинарными скобками.',
+      exampleValue: aliasValues[key] || '— (пусто в выбранной строке)',
+      sourceInfo: 'АВТОМАТИЗАЦИЯ · лист «ДАННЫЕ» / текущая строка'
+    }));
+
     return [
       {
         id: 'current_tab',
@@ -882,6 +900,12 @@ export const docxTemplateService = {
         title: 'Реквизиты организации и системные теги',
         description: 'Заполняются автоматически из карточки активного юридического лица.',
         items: entitySystemItems
+      },
+      {
+        id: 'automation_aliases',
+        title: 'Теги из ТЕГИ.docx (АВТОМАТИЗАЦИЯ)',
+        description: 'Двойные скобки {{...}}; вычисляемые значения подставляются из строки сотрудника и профиля должности.',
+        items: automationAliasItems
       }
     ];
   }

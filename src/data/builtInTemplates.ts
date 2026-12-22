@@ -1,4 +1,5 @@
 import { DocumentTemplate } from '../types/database';
+import { AUTOMATION_DOCX_TEMPLATES } from './automationDocxTemplates';
 
 export const BUILT_IN_TEMPLATES: DocumentTemplate[] = [
   {
@@ -327,5 +328,6 @@ export const BUILT_IN_TEMPLATES: DocumentTemplate[] = [
 [/ТАБЛИЦА]
 
 Ответственный за ознакомление ({Организация}):  ________________ / {Генеральный_директор} /`
-  }
+  },
+  ...AUTOMATION_DOCX_TEMPLATES
 ];

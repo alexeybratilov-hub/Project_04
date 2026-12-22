@@ -175,7 +175,8 @@ function parseDateStyleIndices(stylesXml: string): Set<number> {
     stylesXml
   );
   if (cellXfsMatch) {
-    const xfRegex = /<(?:[a-z0-9_]+:)?xf\b([^>]*)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9_]+:)?xf>)/gi;
+    // Same self-closing trap as in cellRegex: lazy attrs keep style indexes aligned.
+    const xfRegex = /<(?:[a-z0-9_]+:)?xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9_]+:)?xf>)/gi;
     let xfMatch: RegExpExecArray | null;
     let styleIndex = 0;
     while ((xfMatch = xfRegex.exec(cellXfsMatch[1])) !== null) {
@@ -223,7 +224,9 @@ function parseWorksheetRows(
     const rowBody = rowMatch[2];
     let sequentialColIdx = 0;
 
-    const cellRegex = /<(?:[a-z0-9_]+:)?c\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:[a-z0-9_]+:)?c>)/gi;
+    // Attrs MUST be lazy: a greedy [^>]* eats the slash of a self-closing <c .../>
+    // and then treats the NEXT cell as this cell's body (real xlsm files with empty cells).
+    const cellRegex = /<(?:[a-z0-9_]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[a-z0-9_]+:)?c>)/gi;
     let cellMatch: RegExpExecArray | null;
     while ((cellMatch = cellRegex.exec(rowBody)) !== null) {
       const cellAttrs = parseAttributes(cellMatch[1]);

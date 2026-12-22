@@ -274,3 +274,13 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
   - `src/App.tsx` (2540 строк) → `src/hooks/{usePersistenceEngine.ts, useGeneratedDocsActions.ts, useObligationActions.ts}` и `src/components/app/{RecoveryBanner.tsx, AppConfirmDialogs.tsx}`.
 - **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`, 6 004 482 байт), добавлен `RecoveryBanner.test.ts` (5 тестов); `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**, `tsc --noEmit` — 0 ошибок, `vite build` — успешно.
 
+
+
+## 14. Обновление 22.12.2026: адаптивность, дашборд, АВТОМАТИЗАЦИЯ
+
+- **UI:** `AppModal` переносит заголовок/подзаголовок вместо `truncate`; дашборд переписан (`DashboardView.tsx`) на сервис `dashboardScopeService.ts` с областью `entity | all`. Доступны KPI, «Требует внимания», конвейер приёмa, готовность, организации и документы; «все юрлица» суммирует показатели и не удваивает общие НПА.
+- **Профиль должности/сотрудника:** в `initialDatabase.ts` добавлены колонки `pos_category`, `pos_eb_group`, `pos_briefing_program`, `pos_internship_program`, `pos_harmfulness`, `pos_med_periodicity`, `pos_psych`, `pos_sout_card`, `pos_risk_card`, а также `emp_list_no`, `emp_birth_date`, `emp_manager`, `emp_phone`, `emp_gender`, `emp_briefing_date`, `emp_knowledge_check`, `emp_med_type`, `emp_pso`, `emp_med_referral_date`, `emp_med_exam_date`, `emp_eb_group`, `emp_note`; у медосмотров — `med_kind`, `med_referral_date`, `med_exam_date`, `med_provider`. Старые базы получают колонки аддитивно (`ensureKnownTabColumns` в `storageService.ts`).
+- **Модули и правила:** новый модуль `training` («Обучение и стажировка», вкладка `tab_training`, 10 колонок); правила `internship` (при programu стажировки) и `psych_exam` (при psych-коде), периодicityFromProfile для медосмотров; `resolveEmployeeContext` читает новые поля должности. `native/modules.json` не расширялся — нативный WinForms-клиент не входит в объём этого обновления.
+- **АВТОМАТИЗАЦИЯ:** `automationImportService.ts` (листы СПИСОК + ДАННЫЕ, даты, дубли, отчёт, идемпотентное применение), кнопка в `ExcelImportModal.tsx`; `templateContextService.ts` (алиасы {{...}} и вычисляемые теги), `automationDocxTemplates.ts` (10 встроенных DOCX). Исправлен баг OOXML-парсера с самозакрывающимися `<c .../>`/`<xf .../>` (сдвиг колонок в `Exel.xlsm`).
+- **Локальные данные:** `D:/project_04/local-data/ot_database.automation.json` (вне git): 50 сотрудников после склейки дублей, 25 должностей; источник `D:/project_04/АВТОМАТИЗАЦИЯ/Exel.xlsm` не изменяется.
+- **Проверки:** `pnpm lint` — 0 ошибок; `pnpm test` (threads) — 38 файлов / 361 тест; `pnpm build` — успешно; нативный selftest — 77 OK (не менялся).

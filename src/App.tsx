@@ -19,6 +19,7 @@ import { SYSTEM_DASHBOARD_TAB_ID } from './services/systemTabs';
 import { moduleService } from './services/moduleService';
 import { MODULE_DEFINITIONS } from './data/modules';
 import { obligationService } from './services/obligationService';
+import { applyAutomationImport, parseAutomationImportWorkbook, type AutomationImportReport } from './services/automationImportService';
 import { StatusBar } from './components/StatusBar';
 import { MasterJumpDialog } from './components/MasterJumpDialog';
 import { ExcelImportModal } from './components/ExcelImportModal';
@@ -1321,6 +1322,33 @@ export default function App() {
     );
   };
 
+  const handleCommitAutomationImport = async (file: File) => {
+    let importedReport: AutomationImportReport | undefined;
+    try {
+      const plan = parseAutomationImportWorkbook(await file.arrayBuffer());
+      updateDbState((prev) => {
+        const res = applyAutomationImport(prev, plan);
+        importedReport = res.report;
+        return res.state;
+      });
+    } catch (err: any) {
+      showToast(err?.message || 'Не удалось импортировать книгу АВТОМАТИЗАЦИЯ', 'error');
+      throw err;
+    }
+    if (importedReport) {
+      const r = importedReport;
+      showToast(
+        `АВТОМАТИЗАЦИЯ: должности +${r.createdPositions} / обновлено ${r.updatedPositions}, сотрудники +${r.createdEmployees} / обновлено ${r.updatedEmployees}. Дублей в источнике: ${r.warnings.filter((w) => w.code === 'duplicate').length}.`,
+        'success'
+      );
+      if (r.warnings.length > 0) {
+        showToast(`Импорт завершён с предупреждениями: ${r.warnings.length}. Подробности — в консоли браузера.`, 'info');
+        console.info('[АВТОМАТИЗАЦИЯ import]', r.warnings);
+      }
+      setIsExcelImportOpen(false);
+    }
+  };
+
   // ===================== LEGAL ENTITIES OPERATIONS =====================
 
   const handleSelectEntity = (entityId: string) => {
@@ -2135,6 +2163,7 @@ export default function App() {
         onCommitImportNewTab={handleCommitImportNewTab}
         onCommitImportExistingTab={handleCommitImportExistingTab}
         onCommitOneCZupImport={handleCommitOneCZupImport}
+        onCommitAutomationImport={handleCommitAutomationImport}
       />
 
       <RelationsSchemaModal

@@ -365,7 +365,7 @@ describe('T-48: DeadlineControlView, TabBar system tab, and StatusBar', () => {
     );
 
     expect(html).toContain('Все организации (1)');
-    expect(html).toContain('Все таблицы (7)');
+    expect(html).toContain('Все таблицы (8)');
     expect(html).not.toContain('Все сотрудники / записи (0)');
     expect(html).toMatch(/Все сотрудники \/ записи \(\d+\)/);
 

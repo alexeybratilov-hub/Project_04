@@ -10,7 +10,7 @@ export interface ModuleDefinition {
   id: string;
   title: string;
   description: string;
-  icon: 'staffing' | 'employees' | 'sout' | 'medical' | 'ppe' | 'briefings' | 'incidents';
+  icon: 'staffing' | 'employees' | 'sout' | 'medical' | 'ppe' | 'briefings' | 'training' | 'incidents';
   tabId: string;
   tabName: string;
   /** Базовые модули включены в новой базе по умолчанию. */
@@ -25,6 +25,17 @@ export interface EmployeeContext {
   factorCode29n?: string;
   ppeNormSummary?: string;
   defaultPpe?: OccupationPpeItem;
+  /** Атрибуты профиля должности из листа «ДАННЫЕ» (импорт АВТОМАТИЗАЦИЯ). */
+  positionCategory?: string;
+  ebGroup?: string;
+  briefingProgram?: string;
+  internshipProgram?: string;
+  harmfulness?: string;
+  medPeriodicity?: string;
+  medPeriodicityMonths?: number;
+  psychCode?: string;
+  soutCard?: string;
+  riskCard?: string;
 }
 
 /** Условия применимости требования к работнику. */
@@ -35,6 +46,8 @@ export interface ObligationCondition {
   excludePositionMatches?: string[];
   /** Классы условий труда по СОУТ, при которых требование действует. */
   soutClassIn?: string[];
+  /** Поля профиля должности, которые должны быть содержательно заполнены (не «нет»). */
+  requireProfileFields?: Array<'briefingProgram' | 'internshipProgram' | 'psychCode' | 'medPeriodicityMonths'>;
 }
 
 export interface ObligationRule {
@@ -54,6 +67,10 @@ export interface ObligationRule {
   periodicityBySoutClass?: Record<string, number>;
   condition?: ObligationCondition;
   legalBasis?: string;
+  /** Для медосмотров: приоритет периодичности из профиля должности над классом СОУТ. */
+  periodicityFromProfile?: boolean;
+  /** Первый срок = дата события + периодичность из профиля должности (месяцы). */
+  firstDueFromProfilePeriodicity?: boolean;
   /** Контрольная точка: проверка полноты, а не календарный срок. */
   controlPoint?: boolean;
 }
@@ -90,6 +107,15 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     icon: 'briefings',
     tabId: 'tab_instructions',
     tabName: 'Инструктажи по ОТ'
+  },
+  {
+    id: 'training',
+    title: 'Обучение и стажировка',
+    description:
+      'Программы обучения по охране труда, стажировка на рабочем месте и допуск к самостоятельной работе: сроки, руководитель стажировки, результат, протокол.',
+    icon: 'training',
+    tabId: 'tab_training',
+    tabName: 'Обучение и стажировка'
   },
   {
     id: 'medical',
@@ -198,6 +224,7 @@ export const OBLIGATION_RULES: ObligationRule[] = [
     offsetDays: 0,
     periodicityMonths: 12,
     periodicityBySoutClass: { '2.0': 24, '3.1': 12, '3.2': 12, '3.3': 12, '3.4': 12 },
+    periodicityFromProfile: true,
     legalBasis: `${ORDER_29N}`
   },
   {
@@ -229,6 +256,8 @@ export const OBLIGATION_RULES: ObligationRule[] = [
     offsetDays: 365,
     periodicityMonths: 12,
     periodicityBySoutClass: { '2.0': 24, '3.1': 12, '3.2': 12, '3.3': 12, '3.4': 12 },
+    periodicityFromProfile: true,
+    firstDueFromProfilePeriodicity: true,
     legalBasis: `${ORDER_29N}`
   },
   {
@@ -333,6 +362,29 @@ export const OBLIGATION_RULES: ObligationRule[] = [
     kind: 'deadline',
     offsetDays: 7,
     legalBasis: `${POST_2464}, п. 18`
+  },
+  // ---------- Профильные требования (только если заполнен профиль должности) ----------
+  {
+    id: 'internship',
+    moduleId: 'training',
+    event: 'hire',
+    title: 'Стажировка на рабочем месте',
+    kind: 'document',
+    templateId: 'tpl_auto_internship_order',
+    offsetDays: 1,
+    condition: { requireProfileFields: ['internshipProgram'] },
+    legalBasis: `${POST_2464}`
+  },
+  {
+    id: 'psych_exam',
+    moduleId: 'medical',
+    event: 'hire',
+    title: 'Психиатрическое освидетельствование (ПСО)',
+    kind: 'document',
+    templateId: 'tpl_auto_psych_referral',
+    offsetDays: 0,
+    condition: { requireProfileFields: ['psychCode'] },
+    legalBasis: 'По данным организации (психиатрия: профиль должности)'
   }
 ];
 

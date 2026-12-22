@@ -368,10 +368,10 @@ export const NormativeDocsModal: React.FC<NormativeDocsModalProps> = ({
         <div className="md:col-span-7 flex flex-col min-h-0 bg-slate-50/50 dark:bg-slate-950/40 p-5 overflow-hidden">
           {selectedDoc ? (
             <>
-              <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Eye className="w-4 h-4 text-purple-600 shrink-0" />
-                  <span className="font-semibold text-xs text-slate-800 dark:text-slate-100 truncate">
+              <div className="flex items-start justify-between gap-3 mb-3 shrink-0">
+                <div className="flex items-start gap-2 min-w-0">
+                  <Eye className="mt-0.5 w-4 h-4 text-purple-600 shrink-0" />
+                  <span className="font-semibold text-xs leading-snug text-slate-800 dark:text-slate-100 break-words [overflow-wrap:anywhere]">
                     {selectedDoc.fileName}
                   </span>
                 </div>

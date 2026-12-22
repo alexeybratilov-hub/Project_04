@@ -3,13 +3,15 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vite';
 
-// Dev-сервер по умолчанию доступен только локально.
-// Для проверки с другого устройства задайте DEV_HOST=0.0.0.0 и DEV_ALLOWED_HOSTS=*.
-const devHost = process.env.DEV_HOST || '0.0.0.0';
+// Dev-сервер по умолчанию доступен только локально (как и обещает README).
+// Для проверки с другого устройства явно задайте DEV_HOST=0.0.0.0 и DEV_ALLOWED_HOSTS=*.
+const devHost = process.env.DEV_HOST || '127.0.0.1';
 const allowedHosts: true | string[] =
-  process.env.DEV_ALLOWED_HOSTS && process.env.DEV_ALLOWED_HOSTS !== '*'
-    ? process.env.DEV_ALLOWED_HOSTS.split(',')
-    : true;
+  process.env.DEV_ALLOWED_HOSTS === '*'
+    ? true
+    : process.env.DEV_ALLOWED_HOSTS
+      ? process.env.DEV_ALLOWED_HOSTS.split(',')
+      : ['localhost', '127.0.0.1'];
 
 export default defineConfig(() => {
   return {

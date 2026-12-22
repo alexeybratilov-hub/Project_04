@@ -472,3 +472,14 @@ ative/Program.cs (ключ --layout-check).
 - Живой браузерный прогон матрицы `D-6` (18 комбинаций разрешений/DPI/тем) и интерактивный выбор File System Access API (в контейнере нет Playwright/Chromium).
 - Кросс-компиляция `OT-Baza.exe` / `OT-Baza-Windows.zip` (`x86_64-w64-mingw32-gcc`), WebView2-сборка и живое тестирование C# `native/*.cs` (нет MinGW-w64 / Windows / `.NET`).
 
+
+
+## 4.18. Адаптивность, новый дашборд и интеграция АВТОМАТИЗАЦИЯ (2026-12-22)
+
+- `AppModal`: заголовок/подзаголовок переносятся, шапка `items-start`; обновлены контрактные тесты. `DashboardView`: область «Текущее юрлицо / Все юрлица», KPI, «Требует внимания», конвейер приёмa, готовность, организации, документы; `dashboardScopeService.ts` — 5 unit-тестов.
+- Добавлены поля должности/сотрудника из АВТОМАТИЗАЦИЯ, модуль `training`, правила `internship`/`psych_exam`, periodicityFromProfile; тесты — `automationProfile.test.ts` (10).
+- `automationImportService.ts` + кнопка в `ExcelImportModal`: импорт `Exel.xlsm` (листы СПИСОК/ДАННЫЕ), дубли (Зубарев, Романов) склеиваются, «Бала» пропущена; повторный импорт не создаёт дубли. Исправлен OOXML parser (самозакрывающиеся пустые ячейки), тест `ooxmlSelfClosing.test.ts` (2).
+- Встроены 10 DOCX-шаблонов (`automationDocxTemplates.ts`), поддержка {{...}} и вычисляемых тегов (`templateContextService.ts`); проверено заполнение Вводный/СЛ/ПСО/МО/Листы (МО для Зубарева ожидаемо имеет пустые ВИДМО/ФАКТОРЫ: в источнике «Вид МО = нет», вредность у должности не задана).
+- `local-data/ot_database.automation.json` — реальная локальная база вне git (50 сотр., 25 должностей). Не коммитить. Исходники АВТОМАТИЗАЦИЯ не изменялись.
+- Проверки: `pnpm lint` — 0; `pnpm test` (threads) — 38 файлов, 361 тест; `pnpm build` — успешно; нативный `build_native_app.ps1` + `--selftest` — 77 OK. `vite.config.ts` dev-host по умолчанию 127.0.0.1; package scripts → threads; lock-файл синхронизирован.
+- Приёмка UI: аудит на 912×512, 1024×640 и др. — шапки модалок переносятся; оставшиеся `truncate` — намеренные сокращения имён файлов/подписей в списках с `title`-подсказкой. DSH `dsh-design-studio` установлен и включён, но host применит его после перезапуска DSH (`restart-required`, package-moved); макет и проверки выполнены по его ui-design-методике в браузере.
