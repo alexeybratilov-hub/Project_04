@@ -98,23 +98,28 @@ export function buildAutomationTagValues(
   const positionsTab = findPositionsTab(allTabs);
   const employeesTab = findEmployeesTab(allTabs);
 
-  const readEmployee = (id: string, nameRegex?: RegExp): string => {
-    const fromRow = readCell(row, currentTab, id, nameRegex);
-    if (fromRow) return fromRow;
-    if (employeesTab && employeesTab.id !== currentTab.id) {
-      const fio =
-        text(row.emp_fio) ||
-        text(row.inst_worker) ||
-        text(row.med_worker) ||
-        text(row.siz_worker) ||
-        text(row.inc_victim);
-      if (fio) {
-        const match = employeesTab.rows.find((candidate) => text(candidate.emp_fio) === fio);
-        if (match) return readCell(match, employeesTab, id, nameRegex);
-      }
+  // A row can come from any module tab (training, briefings, medical…). All employee
+  // fields must be read from the linked row of the staff registry, never from the module row:
+  // otherwise regex fallback can match trn_mentor instead of emp_manager and aliases are empty.
+  const isEmployeesTab =
+    Boolean(employeesTab) &&
+    (currentTab.id === employeesTab!.id || currentTab.moduleId === 'employees');
+  let linkedEmployee: Row | undefined = isEmployeesTab ? row : undefined;
+  if (!linkedEmployee && employeesTab) {
+    const linkedName = ['emp_fio', 'trn_worker', 'inst_worker', 'med_worker', 'siz_worker', 'inc_victim']
+      .map((key) => text(row[key]))
+      .find(Boolean);
+    if (linkedName) {
+      const wanted = linkedName.trim().toLowerCase();
+      linkedEmployee = employeesTab.rows.find(
+        (candidate) => text(candidate.emp_fio).trim().toLowerCase() === wanted
+      );
     }
-    return '';
-  };
+  }
+  const employeeSourceRow = linkedEmployee || (isEmployeesTab ? row : undefined);
+  const employeeSourceTab = linkedEmployee ? employeesTab : (isEmployeesTab ? currentTab : undefined);
+  const readEmployee = (id: string, nameRegex?: RegExp): string =>
+    employeeSourceRow ? readCell(employeeSourceRow, employeeSourceTab, id, nameRegex) : '';
 
   const positionTitle = readEmployee('emp_pos', /должность/i);
   const positionRow =
@@ -137,7 +142,8 @@ export function buildAutomationTagValues(
   const psych = readPos('pos_psych', /психиатр/i);
   const medPeriodicity = readPos('pos_med_periodicity', /периодичность\s*мо/i);
   const medType = readEmployee('emp_med_type', /вид\s*мо/i);
-  const instructionType = readEmployee('emp_instruction_type', /вид\s*инструктаж/i);
+  const instructionType =
+    readEmployee('emp_instruction_type', /вид\s*инструктаж/i) || text(row.inst_type) || text(row.trn_kind);
 
   const values: Record<string, string> = {
     '№': readEmployee('emp_list_no', /^№$|номер\s*по\s*списку/i) || String(options?.rowNumber ?? ''),
@@ -177,4 +183,16 @@ export function buildAutomationTagValues(
   };
 
   return values;
+}
+
+export const AUTOMATION_TAG_ALIAS_KEYS: ReadonlySet<string> = new Set([
+  '№', 'фио', 'подразделение', 'должность', 'прием', 'др', 'руководитель', 'дата',
+  'дата_стажировки', 'снилс', 'стаж', 'пол', 'видмо', 'инструктаж',
+  'программа_стажировки', 'программа_инструктажа', 'факторы', 'соут', 'риск', 'год',
+  'группа_эб', 'категория', 'периодичность_мо', 'психиатрия', 'телефон', 'табельный_номер'
+]);
+
+/** True for {{...}} aliases that are resolved by the template context and are not orphaned tags. */
+export function isAutomationAliasTag(tagName: string): boolean {
+  return AUTOMATION_TAG_ALIAS_KEYS.has(normalizeTagLookupKey(tagName));
 }

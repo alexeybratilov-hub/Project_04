@@ -473,10 +473,21 @@ export function rescheduleObligationsForHireDate(
   const hireDate = parseFlexibleDateToIso(hireDateIso);
   if (!hireDate) return existing;
   return existing.map((item) => {
-    if (item.employeeRowId !== employeeRowId || item.status === 'done') return item;
+    if (item.employeeRowId !== employeeRowId || item.status !== 'pending') return item;
     if (item.eventType && item.eventType !== 'hire') return item;
+    // Следующие циклы периодичности привязаны к дате выполнения, а не к дате приёма.
+    if (item.id.includes('_next_')) return item;
     const rule = OBLIGATION_RULES.find((candidate) => candidate.id === item.requirementId);
     if (!rule) return item;
+    // Профильные медосмотры считают первый срок от периодичности должности (12/24 мес.),
+    // иначе первое же сохранение карточки сотрудника откатывало бы срок к hire + offsetDays.
+    if (
+      rule.firstDueFromProfilePeriodicity &&
+      typeof item.periodicityMonths === 'number' &&
+      item.periodicityMonths > 0
+    ) {
+      return { ...item, dueDate: addMonthsIso(hireDate, item.periodicityMonths) };
+    }
     return { ...item, dueDate: addDaysIso(hireDate, rule.offsetDays) };
   });
 }

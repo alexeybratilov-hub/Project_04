@@ -34,7 +34,7 @@ pnpm preview      # http://localhost:4173
 
 ```bash
 pnpm lint         # tsc --noEmit (strict)
-pnpm test         # vitest run --pool=threads (361 тест, 38 файлов)
+pnpm test         # vitest run --pool=threads (364 тест, 38 файлов)
 pnpm build        # vite build
 pnpm check        # lint + test + build
 ```

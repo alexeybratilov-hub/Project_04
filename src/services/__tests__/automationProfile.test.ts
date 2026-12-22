@@ -14,6 +14,7 @@ import { documentGenerator } from '../documentGenerator';
 import { parseAutomationImportWorkbook, applyAutomationImport } from '../automationImportService';
 import { buildXlsxArrayBuffer } from '../ooxmlWorkbookService';
 import { normalizeDatabaseState } from '../storageService';
+import { integrityService } from '../integrityService';
 
 function cloneState(): DatabaseState {
   return JSON.parse(JSON.stringify(INITIAL_DATABASE_STATE)) as DatabaseState;
@@ -80,6 +81,34 @@ describe('АВТОМАТИЗАЦИЯ: алиасы тегов и вычисля�
     expect(resolver.resolveTag('{ФИО}')).toMatchObject({ known: true, value: 'Тестов Иван Иванович' });
   });
 
+  it('алиасы работают для строки вкладки «Обучение и стажировка» через связанного сотрудника', () => {
+    const { state, row } = makeProfileFixture();
+    const trainingTab = state.tabs.find((t) => t.moduleId === 'training')!;
+    expect(trainingTab).toBeTruthy();
+    const trainingRow: Row = {
+      id: 'trn_test', trn_worker: row.emp_fio, trn_kind: 'Стажировка', trn_mentor: 'Наставник Другой',
+      trn_program: 'Программа стажировки оператора', trn_start_date: '2026-11-10', trn_end_date: '2026-11-11'
+    };
+    trainingTab.rows = [trainingRow];
+    const values = buildAutomationTagValues(trainingRow, trainingTab, state.tabs, { todayIso: '2026-12-22' });
+    expect(values['фио']).toBe(row.emp_fio);
+    expect(values['прием']).toBe('10.11.2026');
+    expect(values['руководитель']).toContain('Руководитель тестового отдела');
+    expect(values['руководитель']).not.toContain('Наставник');
+    expect(values['дата_стажировки']).toBe('11.11.2026');
+    expect(values['программа_стажировки']).toBe('Программа стажировки оператора');
+    const tpl = BUILT_IN_TEMPLATES.find((t) => t.id === 'tpl_auto_internship_order')!;
+    const rendered = documentGenerator.renderDocxFromBuffer(
+      tpl, base64ToArrayBuffer(tpl.dataBase64!), trainingRow, trainingTab, state.tabs, state.tags,
+      state.entities[0].profile, { todayIso: '2026-12-22' }
+    );
+    expect(rendered.unknownTags).toEqual([]);
+    expect(rendered.emptyRowTags).toEqual([]);
+    expect(rendered.previewText).toContain('10.11.2026');
+    expect(rendered.previewText).toContain('Тестов Иван Иванович');
+    expect(rendered.fileName).toContain('77_СЛ_');
+  });
+
   it('встраивает DOCX-шаблон СЛ из АВТОМАТИЗАЦИЯ и заполняет даты/профиль без неизвестных тегов', () => {
     const { state, employeesTab, row } = makeProfileFixture();
     const tpl = BUILT_IN_TEMPLATES.find((t) => t.id === 'tpl_auto_internship_order')!;
@@ -141,6 +170,22 @@ describe('АВТОМАТИЗАЦИЯ: профиль должности и об�
       employeeRowId: 'row_fixture', hireDateIso: '2026-11-10', context: ctx, createdAt: '2026-11-10T00:00:00.000Z'
     });
     expect(again).toHaveLength(created.length);
+  });
+
+  it('reschedule не откатывает профильный срок МО и не переносит следующие циклы', () => {
+    const { state, row } = makeProfileFixture();
+    const ctx = obligationService.resolveEmployeeContext(state.tabs, row);
+    const created = obligationService.ensureHireObligations([], {
+      employeeRowId: 'row_fixture', hireDateIso: '2026-11-10', context: ctx, createdAt: '2026-11-10T00:00:00.000Z'
+    });
+    const periodic = created.find((o) => o.requirementId === 'periodic_med')!;
+    const rescheduled = obligationService.rescheduleObligationsForHireDate(created, 'row_fixture', '2026-11-10');
+    expect(rescheduled.find((o) => o.id === periodic.id)?.dueDate).toBe('2028-11-10');
+    const completed = obligationService.completeObligation(rescheduled, periodic.id, '2026-12-01');
+    const next = completed.find((o) => o.id.includes('_next_'))!;
+    expect(next.dueDate).toBe('2028-12-01');
+    const again = obligationService.rescheduleObligationsForHireDate(completed, 'row_fixture', '2026-11-10');
+    expect(again.find((o) => o.id === next.id)?.dueDate).toBe('2028-12-01');
   });
 
   it('без профиля должности состав требований не меняется (старые базы)', () => {
@@ -231,5 +276,24 @@ describe('АВТОМАТИЗАЦИЯ: импорт Exel.xlsm', () => {
     expect(migrated.templates.some((tpl) => tpl.id === 'tpl_auto_internship_order')).toBe(true);
     expect(employeesTab.rows).toHaveLength(8);
     expect(employeesTab.rows[0].emp_fio).toBe('Иванов Сергей Петрович');
+
+    // После миграции флаг сохраняется: удалённый пользователем столбец не возвращается.
+    const afterUserDelete = JSON.parse(JSON.stringify(migrated)) as DatabaseState;
+    const stripDeleted = (tabs: DatabaseState['tabs']) => tabs.forEach((tab) => {
+      if (tab.moduleId === 'employees') tab.columns = tab.columns.filter((c) => c.id !== 'emp_note');
+    });
+    stripDeleted(afterUserDelete.tabs);
+    stripDeleted(afterUserDelete.entities[0].tabs);
+    const again = normalizeDatabaseState(afterUserDelete);
+    expect(again.settings.automationMigrationDone).toBe(true);
+    expect(again.tabs.find((t) => t.moduleId === 'employees')!.columns.some((c) => c.id === 'emp_note')).toBe(false);
+  });
+
+  it('встроенные DOCX-шаблоны с {{...}} не считаются осиротевшими тегами', () => {
+    const state = cloneState();
+    const orphans = integrityService.getOrphanedTemplateTags(state.templates, state.tags);
+    expect(orphans.filter((tag) => tag.includes('{{'))).toEqual([]);
+    expect(orphans).not.toContain('{{ФИО}}');
+    expect(orphans).not.toContain('{{прием}}');
   });
 });

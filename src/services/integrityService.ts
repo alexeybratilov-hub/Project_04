@@ -1,3 +1,4 @@
+import { isAutomationAliasTag } from './templateContextService';
 import { Column, DocumentTemplate, GeneratedDocRecord, Row, Tab, Tag } from '../types/database';
 import { isGeneratedDocFromTab } from './generatedDocsService';
 
@@ -610,7 +611,11 @@ export const integrityService = {
     const boundNames = new Set(boundTags.map((t) => t.name));
     const orphaned: string[] = [];
     templateTags.forEach((tName) => {
-      if (!boundNames.has(tName) && !BUILT_IN_ENTITY_AND_SYSTEM_TAGS.has(tName)) {
+      if (
+        !boundNames.has(tName) &&
+        !BUILT_IN_ENTITY_AND_SYSTEM_TAGS.has(tName) &&
+        !isAutomationAliasTag(tName)
+      ) {
         orphaned.push(tName);
       }
     });

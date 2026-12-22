@@ -925,6 +925,9 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
   if (!raw || typeof raw !== 'object') {
     return INITIAL_DATABASE_STATE;
   }
+  // Аддитивную миграцию из АВТОМАТИЗАЦИЯ выполняем один раз. Иначе каждый следующий
+  // normalize возвращал бы колонки/шаблоны, которые пользователь сознательно удалил.
+  const migrateAutomation = raw.settings?.automationMigrationDone !== true;
 
   let sharedNormatives: AttachedDoc[] = Array.isArray(raw.normativeDocs)
     ? [...raw.normativeDocs]
@@ -984,13 +987,14 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
   };
 
   if (entities.length === 0) {
-    const legacyTabs: Tab[] = ensureKnownTabColumns(
-      normalizeTabsDeadlineColumns(
-        Array.isArray(raw.tabs) && raw.tabs.length > 0
-          ? raw.tabs
-          : INITIAL_DATABASE_STATE.tabs
-      )
+    const legacyTabsBase = normalizeTabsDeadlineColumns(
+      Array.isArray(raw.tabs) && raw.tabs.length > 0
+        ? raw.tabs
+        : INITIAL_DATABASE_STATE.tabs
     );
+    const legacyTabs: Tab[] = migrateAutomation
+      ? ensureKnownTabColumns(legacyTabsBase)
+      : legacyTabsBase;
     collectTabDocs(legacyTabs);
 
     if (sharedNormatives.length === 0) {
@@ -1014,9 +1018,13 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
     ];
   } else {
     entities = entities.map((ent) => {
-      const normalizedTabs = Array.isArray(ent.tabs)
-        ? ensureKnownTabColumns(moduleService.stampTabModules(normalizeTabsDeadlineColumns(ent.tabs)))
+      const normalizedTabsBase = Array.isArray(ent.tabs)
+        ? moduleService.stampTabModules(normalizeTabsDeadlineColumns(ent.tabs))
         : ent.tabs;
+      const normalizedTabs =
+        migrateAutomation && Array.isArray(normalizedTabsBase)
+          ? ensureKnownTabColumns(normalizedTabsBase)
+          : normalizedTabsBase;
       if (Array.isArray(normalizedTabs)) {
         collectTabDocs(normalizedTabs);
       }
@@ -1037,7 +1045,7 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
 
   entities = entities.map((entity) => ({
     ...entity,
-    templates: ensureAutomationTemplates(entity.templates)
+    templates: migrateAutomation ? ensureAutomationTemplates(entity.templates) : entity.templates
   }));
 
   const activeEntity =
@@ -1098,6 +1106,7 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       tabBarMode: raw.settings?.tabBarMode === 'auto' ? 'auto' : 'single',
       rowDensity: raw.settings?.rowDensity === 'normal' ? 'normal' : 'compact',
       pageSize: allowedPageSizes.has(rawPageSize) ? rawPageSize : 100,
+      automationMigrationDone: true,
       deadlineSettings: normalizeDeadlineAppSettings(raw.settings?.deadlineSettings)
     }
   };

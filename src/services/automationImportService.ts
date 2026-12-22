@@ -462,10 +462,24 @@ export function applyAutomationImport(
   let createdEmployees = 0;
   let updatedEmployees = 0;
   for (const draft of plan.employees) {
-    const key = normKey(draft.fio) + '|' + (draft.birthDate || '');
-    const id = 'emp_auto_' + makeHash(key);
+    // Stable source identity: list number + birth date + SNILS. Unlike ФИО it survives a later
+    // correction of the name, so repeated imports do not create a duplicate employee.
+    const sourceIdentity = [
+      draft.listNo === '' ? normKey(draft.fio) : String(draft.listNo),
+      draft.birthDate || '',
+      draft.snils.replace(/\D/g, '')
+    ].join('|');
+    const id = 'emp_auto_' + makeHash(sourceIdentity);
     const existing =
       nextEmployeeRows.find((row) => row.id === id) ||
+      nextEmployeeRows.find(
+        (row) =>
+          draft.listNo !== '' &&
+          String(row.emp_list_no) === String(draft.listNo) &&
+          norm(row.emp_birth_date) === draft.birthDate &&
+          draft.snils.replace(/\D/g, '') !== '' &&
+          norm(row.emp_snils).replace(/\D/g, '') === draft.snils.replace(/\D/g, '')
+      ) ||
       nextEmployeeRows.find((row) => normKey(row.emp_fio) === normKey(draft.fio) && norm(row.emp_birth_date) === draft.birthDate);
     const patch: Partial<Row> = {
       emp_list_no: draft.listNo === '' ? '' : draft.listNo,

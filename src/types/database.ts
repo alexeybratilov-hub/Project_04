@@ -295,6 +295,8 @@ export interface AppSettings {
   deadlineSettings?: DeadlineAppSettings;
   /** Установленные модули (этапы). Отсутствие поля = базовый набор. */
   installedModules?: string[];
+  /** Однократная миграция колонок и DOCX-шаблонов из АВТОМАТИЗАЦИЯ (чтобы не возвращать удалённые пользователем). */
+  automationMigrationDone?: boolean;
   /** Визуальный режим: полное стекло или облегчённый (без blur). */
   visualEffects?: 'glass' | 'reduced';
   /** Свёрнут ли левый сайдбар. */
