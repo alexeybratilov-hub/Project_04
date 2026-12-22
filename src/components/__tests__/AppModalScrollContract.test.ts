@@ -106,37 +106,40 @@ describe('20261129-ot-modal-scroll: AppModal — контракт прокруч
     expect(markup).not.toContain('min-h-0');
   });
 
-  it('строковый subtitle попадает в title (текст визуально обрезан truncate)', () => {
+  it('строковый subtitle переносится (без truncate), полный текст доступен в title', () => {
     const full = 'Веб-версия может хранить базу прямо в файле — без установки OT-Baza.exe';
     const markup = renderAppModal({ subtitle: full });
 
-    const subtitleTag = /<p class="[^"]*truncate[^"]*"[^>]*>/.exec(markup);
+    const subtitleTag = /<p class="[^"]*break-words[^"]*"[^>]*>/.exec(markup);
     expect(subtitleTag).not.toBeNull();
+    expect(subtitleTag![0]).not.toContain('truncate');
     expect(subtitleTag![0]).toContain(`title="${full}"`);
     expect(markup).toContain(full);
   });
 
-  it('ReactNode-subtitle не получает title (строка неизвестна)', () => {
+  it('ReactNode-subtitle переносится и не получает title (строка неизвестна)', () => {
     const markup = renderAppModal({
       subtitle: React.createElement('span', { title: 'вложенный' }, 'текст')
     });
 
-    const subtitleTag = /<p class="[^"]*truncate[^"]*"[^>]*>/.exec(markup);
+    const subtitleTag = /<p class="[^"]*break-words[^"]*"[^>]*>/.exec(markup);
     expect(subtitleTag).not.toBeNull();
     expect(subtitleTag![0]).not.toContain('title=');
   });
 
-  it('строковый title заголовка попадает в title (шапка усекает truncate)', () => {
+  it('строковый title переносится (без truncate), полный текст доступен в title', () => {
     const full = 'Блокировка редактирования связанного поля';
     const markup = renderAppModal({ title: full });
 
     const headingTag = /<h2[^>]*>/.exec(markup);
     expect(headingTag).not.toBeNull();
     expect(headingTag![0]).toContain(`title="${full}"`);
+    expect(headingTag![0]).toContain('break-words');
+    expect(headingTag![0]).not.toContain('truncate');
     expect(markup).toContain(`>${full}</h2>`);
   });
 
-  it('ReactNode-title не получает title (строка неизвестна)', () => {
+  it('ReactNode-title переносится и не получает title (строка неизвестна)', () => {
     const markup = renderAppModal({
       title: React.createElement('span', null, 'составной заголовок')
     });

@@ -181,6 +181,6 @@ describe('P1-4: DashboardView direct jump wiring', () => {
 
     expect(html).toContain('Корпус А');
     expect(html).toContain('Журнал осмотра зданий');
-    expect(html).toContain('>Перейти</button>');
+    expect(html).toContain('Просрочено');
   });
 });

@@ -133,7 +133,7 @@ describe('P1 D4: тело карточки прокручивается, шап�
     expect(footer).toContain('Сформировать пакет');
 
     // Шапка (заголовок + кнопка-крестик) — до тела, тоже shrink-0.
-    const headerMatch = /<div class="flex items-center justify-between px-6 py-4 [^"]*shrink-0[^"]*">/.exec(html);
+    const headerMatch = /<div class="flex items-start justify-between px-4 sm:px-6 py-3\.5 sm:py-4 [^"]*shrink-0[^"]*">/.exec(html);
     expect(headerMatch).not.toBeNull();
     expect(headerMatch!.index).toBeLessThan(bodyStart);
   });

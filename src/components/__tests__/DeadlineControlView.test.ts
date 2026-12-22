@@ -558,7 +558,7 @@ describe('P1 D6: тело модалки праздников прокручив
 
     // Шапка — до тела, футер — после тела и вне прокручиваемого слота.
     const headerMatch =
-      /<div class="flex items-center justify-between px-6 py-4 [^"]*shrink-0[^"]*">/.exec(
+      /<div class="flex items-start justify-between px-4 sm:px-6 py-3\.5 sm:py-4 [^"]*shrink-0[^"]*">/.exec(
         dialogHtml
       );
     expect(headerMatch).not.toBeNull();

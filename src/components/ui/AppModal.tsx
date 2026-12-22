@@ -228,21 +228,21 @@ export const AppModal: React.FC<AppModalProps> = ({
       >
         {(title || headerRight) && (
           <div
-            className={`flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 gap-4 ${headerClassName}`}
+            className={`flex items-start justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 gap-3 sm:gap-4 ${headerClassName}`}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
               {icon && (
                 <div className={`p-2 rounded-lg shrink-0 ${ICON_TONE_CLASSES[iconTone]}`}>
                   {icon}
                 </div>
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {title && (
                   /* Заголовок усечён `truncate` в узкой шапке («Блокировка редактирова…»),
                      поэтому полный текст доступен в `title` (для строкового title). */
                   <h2
                     id={titleId}
-                    className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
+                    className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words [overflow-wrap:anywhere]"
                     title={typeof title === 'string' ? title : undefined}
                   >
                     {title}
@@ -252,7 +252,7 @@ export const AppModal: React.FC<AppModalProps> = ({
                   /* Подзаголовок обрезается `truncate` в узкой шапке, поэтому полный
                      текст доступен в `title` (для строкового subtitle). */
                   <p
-                    className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5"
+                    className="text-xs text-slate-500 dark:text-slate-400 leading-snug mt-0.5 break-words [overflow-wrap:anywhere]"
                     title={typeof subtitle === 'string' ? subtitle : undefined}
                   >
                     {subtitle}

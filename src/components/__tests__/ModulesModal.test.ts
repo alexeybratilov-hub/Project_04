@@ -44,7 +44,7 @@ describe('B2a: ModulesModal — тело прокручивается, футе�
     expect(markup.indexOf(closeButton![0])).toBeLessThan(body!.index);
 
     // Шапка не сжимается и не прокручивается
-    expect(markup).toMatch(/class="flex items-center justify-between[^"]*shrink-0[^"]*"/);
+    expect(markup).toMatch(/class="flex items-start justify-between[^"]*shrink-0[^"]*"/);
 
     // Футер идёт после прокручиваемого тела (значит виден без прокрутки всей модалки)
     const footer = /<div class="flex flex-wrap items-center justify-end[^"]*"\s*>/.exec(markup);

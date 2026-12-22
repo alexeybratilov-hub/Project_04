@@ -3,33 +3,31 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Blocks,
   Building2,
   CalendarClock,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock3,
   Database,
   Download,
   FileSpreadsheet,
   FileText,
-  HardDrive,
   FolderOpen,
-  LayoutGrid,
+  GraduationCap,
+  HardDrive,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Stethoscope,
   Users
 } from 'lucide-react';
-import { DatabaseState, EmployeeEvent, EmployeeObligation, LegalEntity, Row, Tab } from '../types/database';
+import { DatabaseState, LegalEntity } from '../types/database';
 import {
   DeadlineEventItem,
-  DeadlineEventsSummary,
-  formatIsoToDisplay,
   type DeadlineStatus
 } from '../services/deadlineService';
 import type { StorageMode } from '../services/localApiClient';
-import { getEmployeeDisplayName, isEmployeeDismissed, summarizeObligations } from '../services/obligationService';
 import {
   evaluateGitReadiness,
   exportGitReadinessDocx,
@@ -37,19 +35,34 @@ import {
   GIT_READINESS_DISCLAIMER,
   type GitReadinessActionTarget
 } from '../services/gitReadinessService';
-import { AppButton, AppModal, StatusBanner, useToast } from './ui';
+import {
+  buildDashboardScopeMetrics,
+  DashboardGapItem,
+  DashboardScope,
+  DashboardScopeMetrics
+} from '../services/dashboardScopeService';
+import { AppButton, AppModal, useToast } from './ui';
 
 interface DashboardViewProps {
   state: DatabaseState;
   activeEntity: LegalEntity;
   deadlineEvents: DeadlineEventItem[];
-  deadlineSummary: DeadlineEventsSummary;
+  deadlineSummary: {
+    total: number;
+    overdue: number;
+    dueSoon: number;
+    scheduled: number;
+    completed: number;
+    missingData: number;
+    actionable: number;
+    closedOrMissing: number;
+  };
   storageMode: StorageMode;
   workspaceFolderName?: string | null;
   todayIso: string;
-  employeeObligations: EmployeeObligation[];
-  employeeEvents: EmployeeEvent[];
-  employeesTab: Tab | null;
+  employeeObligations: NonNullable<DatabaseState['employeeObligations']>;
+  employeeEvents: NonNullable<DatabaseState['employeeEvents']>;
+  employeesTab: DatabaseState['tabs'][number] | null;
   onSelectTab: (tabId: string) => void;
   onSelectEntity: (entityId: string) => void;
   onOpenDeadlineControl: () => void;
@@ -66,103 +79,154 @@ interface DashboardViewProps {
   onOpenNormativeDocs?: () => void;
 }
 
-const STATUS_TONE: Record<DeadlineStatus, { chip: string; dot: string; label: string }> = {
-  overdue: {
-    chip: 'bg-rose-100/80 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
-    dot: 'bg-rose-500',
-    label: 'Просрочено'
-  },
-  due_soon: {
-    chip: 'bg-amber-100/80 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
-    dot: 'bg-amber-500',
-    label: 'Скоро'
-  },
-  scheduled: {
-    chip: 'bg-sky-100/80 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
-    dot: 'bg-sky-500',
-    label: 'Запланировано'
-  },
-  completed: {
-    chip: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-    dot: 'bg-emerald-500',
-    label: 'Выполнено'
-  },
-  missing_data: {
-    chip: 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-    dot: 'bg-slate-400',
-    label: 'Нет данных'
-  }
+const RING_RADIUS = 34;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const STATUS_CHIP: Record<DeadlineStatus, string> = {
+  overdue: 'bg-rose-100/90 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+  due_soon: 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+  scheduled: 'bg-sky-100/90 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+  completed: 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  missing_data: 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+};
+
+const STATUS_DOT: Record<DeadlineStatus, string> = {
+  overdue: 'bg-rose-500',
+  due_soon: 'bg-amber-500',
+  scheduled: 'bg-sky-500',
+  completed: 'bg-emerald-500',
+  missing_data: 'bg-slate-400'
 };
 
 function formatSavedTime(iso: string): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('ru-RU', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-}
-
-function countRows(tabs: { rows: unknown[] }[]): number {
-  return tabs.reduce((sum, tab) => sum + (Array.isArray(tab.rows) ? tab.rows.length : 0), 0);
+  return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function remainingLabel(event: DeadlineEventItem): string {
-  const days = event.evaluation.daysRemaining;
+  const days = event.evaluation.daysRemaining ?? event.evaluation.calendarDaysRemaining;
   if (typeof days !== 'number') return 'без срока';
-  if (days < 0) return `просрочено на ${Math.abs(days)} дн.`;
+  if (days < 0) return 'просрочено на ' + Math.abs(days) + ' дн.';
   if (days === 0) return 'срок сегодня';
-  return `через ${days} дн.`;
+  return 'через ' + days + ' дн.';
 }
 
-const CardTitle: React.FC<{ icon: React.ReactNode; children: React.ReactNode; action?: React.ReactNode }> = ({
-  icon,
-  children,
-  action
-}) => (
-  <div className="flex items-center justify-between gap-2 mb-3">
-    <h3 className="flex items-center gap-2 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-      <span className="text-slate-400 dark:text-slate-500">{icon}</span>
-      {children}
-    </h3>
-    {action}
+function readinessLabel(percent: number): string {
+  if (percent >= 80) return 'Высокая';
+  if (percent >= 50) return 'Средняя';
+  return 'Низкая';
+}
+
+function stageIcon(moduleId: string) {
+  if (moduleId === 'medical') return <Stethoscope className="h-4 w-4" />;
+  if (moduleId === 'training') return <GraduationCap className="h-4 w-4" />;
+  if (moduleId === 'ppe') return <ShieldCheck className="h-4 w-4" />;
+  return <Users className="h-4 w-4" />;
+}
+
+const SoftCard: React.FC<{ children: React.ReactNode; className?: string; 'data-testid'?: string }> = ({ children, className, ...rest }) => (
+  <div
+    {...rest}
+    className={
+      'rounded-2xl border border-white/80 bg-white/78 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_10px_26px_-18px_rgba(15,23,42,0.28)] dark:border-slate-700/60 dark:bg-slate-900/72 ' +
+      (className || '')
+    }
+  >
+    {children}
   </div>
 );
+
+const SectionTitle: React.FC<{
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  hint?: string;
+  action?: React.ReactNode;
+}> = ({ icon, children, hint, action }) => (
+  <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+    <div className="min-w-0">
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+        <span className="text-slate-400 dark:text-slate-500">{icon}</span>
+        <span className="break-words">{children}</span>
+      </h2>
+      {hint && <p className="mt-1 max-w-[60ch] text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{hint}</p>}
+    </div>
+    {action && <div className="shrink-0">{action}</div>}
+  </div>
+);
+
+const KpiTile: React.FC<{
+  label: string;
+  value: React.ReactNode;
+  hint: React.ReactNode;
+  icon: React.ReactNode;
+  tone: 'neutral' | 'danger' | 'warn' | 'good';
+}> = ({ label, value, hint, icon, tone }) => {
+  const accent =
+    tone === 'danger'
+      ? 'text-rose-600 dark:text-rose-400'
+      : tone === 'warn'
+        ? 'text-amber-600 dark:text-amber-400'
+        : tone === 'good'
+          ? 'text-emerald-600 dark:text-emerald-300'
+          : 'text-slate-900 dark:text-slate-50';
+  return (
+    <SoftCard className="flex min-w-0 flex-col p-4">
+      <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em]">{label}</span>
+        <span className="shrink-0">{icon}</span>
+      </div>
+      <div className={'mt-2 text-[28px] font-semibold leading-none tabular-nums ' + accent}>{value}</div>
+      <div className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{hint}</div>
+    </SoftCard>
+  );
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   state,
   activeEntity,
   deadlineEvents,
-  deadlineSummary,
   storageMode,
   workspaceFolderName,
   todayIso,
-  employeeObligations,
-  employeeEvents,
-  employeesTab,
-  onSelectTab,
   onSelectEntity,
+  onSelectTab,
   onOpenDeadlineControl,
   onOpenTemplates,
   onOpenGeneratedDocs,
   onOpenBackup,
-  onOpenWorkspaceModal,
   onOpenEmployees,
-  onOpenModules,
-  onOpenEmployeeCard,
   onJumpToEvent,
   onOpenRelationsAudit,
   onOpenEditEntity,
   onOpenNormativeDocs
 }) => {
   const { showToast } = useToast();
+  const [scope, setScope] = useState<DashboardScope>('entity');
   const [isReadinessModalOpen, setIsReadinessModalOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'docx' | 'xlsx' | null>(null);
 
-  const gitReadiness = useMemo(() => evaluateGitReadiness(state, todayIso), [state, todayIso]);
+  const metrics: DashboardScopeMetrics = useMemo(
+    () => buildDashboardScopeMetrics(state, todayIso, scope, deadlineEvents),
+    [state, todayIso, scope, deadlineEvents]
+  );
+  const totals = metrics.totals;
+  const activeMetrics = metrics.entities.find((item) => item.isActive);
+  const gitReadiness = activeMetrics ? activeMetrics.readiness : evaluateGitReadiness(state, todayIso);
+  const scopeAll = scope === 'all';
+  const displayName = scopeAll
+    ? 'Все организации'
+    : activeEntity.profile.shortName || activeEntity.profile.fullName || 'Организация';
+  const displaySubtitle = scopeAll
+    ? totals.entitiesCount + ' ' + (totals.entitiesCount === 1 ? 'организация' : 'организаций') + ' · общий обзор сроков, допусков и готовности'
+    : (activeEntity.profile.fullName || '') + (activeEntity.profile.inn ? ' · ИНН ' + activeEntity.profile.inn : '');
+  const showAsAllHint = totals.entitiesCount > 1 && scopeAll;
+
+  const focusEntity = (entityId: string) => {
+    if (entityId !== state.activeEntityId) onSelectEntity(entityId);
+    setScope('entity');
+  };
 
   const handleGitAction = (target?: GitReadinessActionTarget) => {
     if (!target) return;
@@ -206,705 +270,518 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const totalRows = useMemo(() => countRows(state.tabs), [state.tabs]);
-
-  const activeEmployees = useMemo(
-    () =>
-      employeesTab
-        ? employeesTab.rows.filter((row) => !isEmployeeDismissed(employeeEvents, row.id, row))
-        : [],
-    [employeesTab, employeeEvents]
-  );
-
-  const packageIssues = useMemo(() => {
-    if (!employeesTab) return [];
-    return activeEmployees
-      .map((row: Row) => {
-        const own = employeeObligations.filter((item) => item.employeeRowId === row.id);
-        const summary = summarizeObligations(own, todayIso);
-        return {
-          row,
-          name: getEmployeeDisplayName(row, employeesTab),
-          total: summary.total,
-          done: summary.done,
-          overdue: summary.overdue,
-          dueSoon: summary.dueSoon,
-          nextDue: summary.nearestDueDate
-        };
-      })
-      .filter((item) => item.total === 0 || item.overdue > 0)
-      .sort((a, b) => b.overdue - a.overdue || (a.nextDue || '').localeCompare(b.nextDue || ''))
-      .slice(0, 6);
-  }, [activeEmployees, employeeObligations, todayIso]);
-
-  const packageStats = useMemo(() => {
-    if (!employeesTab) return { total: 0, withoutPackage: 0, overdue: 0 };
-    let withoutPackage = 0;
-    let overdue = 0;
-    activeEmployees.forEach((row) => {
-      const own = employeeObligations.filter((item) => item.employeeRowId === row.id);
-      if (own.length === 0) withoutPackage += 1;
-      if (summarizeObligations(own, todayIso).overdue > 0) overdue += 1;
-    });
-    return { total: activeEmployees.length, withoutPackage, overdue };
-  }, [activeEmployees, employeeObligations, todayIso]);
-
-  const entities = useMemo(
-    () =>
-      state.entities.map((entity) => ({
-        entity,
-        rows: countRows(entity.tabs),
-        tabs: entity.tabs.length
-      })),
-    [state.entities]
-  );
-
-  const priorityEvents = useMemo(
-    () =>
-      deadlineEvents
-        .filter((event) => event.evaluation.status === 'overdue' || event.evaluation.status === 'due_soon')
-        .sort((a, b) => {
-          const aDays = a.evaluation.daysRemaining ?? Number.MAX_SAFE_INTEGER;
-          const bDays = b.evaluation.daysRemaining ?? Number.MAX_SAFE_INTEGER;
-          if (aDays !== bDays) return aDays - bDays;
-          return a.rowIdentifier.localeCompare(b.rowIdentifier, 'ru');
-        })
-        .slice(0, 6),
-    [deadlineEvents]
-  );
-
-  const recentDocs = useMemo(
-    () =>
-      [...(state.generatedDocs || [])]
-        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-        .slice(0, 5),
-    [state.generatedDocs]
-  );
+  const handleGapClick = (item: DashboardGapItem) => {
+    if (scopeAll) {
+      focusEntity(item.entityId);
+      return;
+    }
+    handleGitAction(item.gap.actionTarget);
+  };
 
   const storageChip =
     storageMode === 'native-fs'
-      ? { icon: <HardDrive className="w-3.5 h-3.5" />, label: 'Запись на диск (OT-Baza.exe)', tone: 'text-emerald-700 dark:text-emerald-300' }
+      ? { icon: <HardDrive className="h-3.5 w-3.5" />, label: 'Запись на диск (OT-Baza.exe)' }
       : storageMode === 'file-handle'
-        ? {
-            icon: <FolderOpen className="w-3.5 h-3.5" />,
-            label: `Папка: ${workspaceFolderName || '—'}`,
-            tone: 'text-emerald-700 dark:text-emerald-300'
-          }
-        : {
-            icon: <Database className="w-3.5 h-3.5" />,
-            label: 'Хранение в браузере',
-            tone: 'text-slate-600 dark:text-slate-300'
-          };
+        ? { icon: <FolderOpen className="h-3.5 w-3.5" />, label: 'Папка: ' + (workspaceFolderName || '—') }
+        : { icon: <Database className="h-3.5 w-3.5" />, label: 'Хранение в браузере' };
 
-  const kpis = [
-    {
-      label: 'Просрочено',
-      value: deadlineSummary.overdue,
-      icon: <AlertTriangle className="w-4 h-4" />,
-      tone:
-        deadlineSummary.overdue > 0
-          ? 'text-rose-600 dark:text-rose-400'
-          : 'text-slate-500 dark:text-slate-400',
-      hint: 'Требует внимания'
-    },
-    {
-      label: 'Скоро',
-      value: deadlineSummary.dueSoon,
-      icon: <Clock3 className="w-4 h-4" />,
-      tone:
-        deadlineSummary.dueSoon > 0
-          ? 'text-amber-600 dark:text-amber-400'
-          : 'text-slate-500 dark:text-slate-400',
-      hint: 'В пределах предупреждения'
-    },
-    {
-      label: 'Записей',
-      value: totalRows,
-      icon: <LayoutGrid className="w-4 h-4" />,
-      tone: 'text-slate-800 dark:text-slate-100',
-      hint: `${state.tabs.length} таблиц`
-    },
-    {
-      label: 'Документов',
-      value: (state.generatedDocs || []).length,
-      icon: <FileText className="w-4 h-4" />,
-      tone: 'text-slate-800 dark:text-slate-100',
-      hint: 'В реестре'
-    }
+  const quickActions = [
+    { label: 'Шаблоны', onClick: onOpenTemplates, icon: <FileText className="h-3.5 w-3.5" /> },
+    { label: 'Сотрудники', onClick: onOpenEmployees, icon: <Users className="h-3.5 w-3.5" /> },
+    { label: 'Резервная копия', onClick: onOpenBackup, icon: <Database className="h-3.5 w-3.5" /> },
+    { label: 'Сроки', onClick: onOpenDeadlineControl, icon: <CalendarClock className="h-3.5 w-3.5" /> }
   ];
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[var(--lg-content-max)] px-4 lg:px-6 py-5">
+      <div className="mx-auto w-full max-w-[var(--lg-content-max)] px-3 sm:px-4 lg:px-6 py-4 lg:py-5">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-          <div>
+        <header className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="h-3.5 w-3.5" />
               Главная
             </div>
-            <h1 className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-50">
-              {activeEntity.profile.shortName || activeEntity.profile.fullName || 'Организация'}
+            <h1 className="mt-1 break-words text-[26px] font-semibold leading-tight tracking-[-0.01em] text-slate-900 dark:text-slate-50">
+              {displayName}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {activeEntity.profile.fullName}
-              {activeEntity.profile.inn ? ` · ИНН ${activeEntity.profile.inn}` : ''}
+            <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {displaySubtitle}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/60 px-2.5 py-1 text-[11px] font-medium ${storageChip.tone}`}
+
+          <div className="flex min-w-0 flex-col gap-2 xl:items-end">
+            <div
+              role="group"
+              aria-label="Область дашборда"
+              className="inline-flex w-full shrink-0 rounded-xl border border-white/80 bg-white/70 p-1 shadow-sm dark:border-slate-700/60 dark:bg-slate-900/70 sm:w-auto"
             >
-              {storageChip.icon}
-              {storageChip.label}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/60 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Сохранено: {formatSavedTime(state.lastSaved)}
-            </span>
+              <button
+                type="button"
+                aria-pressed={!scopeAll}
+                onClick={() => setScope('entity')}
+                className={
+                  'min-h-8 flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors sm:flex-none ' +
+                  (!scopeAll
+                    ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
+                    : 'text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-slate-800/70')
+                }
+              >
+                Текущее юрлицо
+              </button>
+              <button
+                type="button"
+                aria-pressed={scopeAll}
+                onClick={() => setScope('all')}
+                className={
+                  'min-h-8 flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors sm:flex-none ' +
+                  (scopeAll
+                    ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900'
+                    : 'text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-slate-800/70')
+                }
+              >
+                Все юрлица <span className="ml-1 tabular-nums opacity-70">{metrics.entities.length}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                {storageChip.icon}
+                {storageChip.label}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Сохранено: {formatSavedTime(state.lastSaved)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {quickActions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={action.onClick}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/80 bg-white/65 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/55 dark:text-slate-200 dark:hover:bg-slate-800/80"
+                >
+                  {action.icon}
+                  {action.label}
+                </button>
+              ))}
+            </div>
           </div>
+        </header>
+
+        {/* KPI */}
+        <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <KpiTile
+            label="Сотрудники"
+            value={totals.employeesCount}
+            icon={<Users className="h-4 w-4" />}
+            tone="neutral"
+            hint={
+              totals.dismissedCount > 0
+                ? 'Работают · уволенных: ' + totals.dismissedCount
+                : scopeAll
+                  ? 'В организациях обзора'
+                  : 'Работают в выбранном юрлице'
+            }
+          />
+          <KpiTile
+            label="Просрочено"
+            value={totals.deadlines.overdue}
+            icon={<AlertTriangle className="h-4 w-4" />}
+            tone={totals.deadlines.overdue > 0 ? 'danger' : 'neutral'}
+            hint={
+              totals.obligations.overdue > 0
+                ? 'Сроков · обязательств к срочной работе: ' + totals.obligations.overdue
+                : 'Контрольные сроки не нарушены'
+            }
+          />
+          <KpiTile
+            label="Скоро"
+            value={totals.deadlines.dueSoon}
+            icon={<Clock3 className="h-4 w-4" />}
+            tone={totals.deadlines.dueSoon > 0 ? 'warn' : 'neutral'}
+            hint={
+              totals.obligations.dueSoon > 0
+                ? 'Сроков · обязательств скоро: ' + totals.obligations.dueSoon
+                : 'В пределах окна предупреждения'
+            }
+          />
+          <KpiTile
+            label="Готовность ГИТ"
+            value={totals.readinessPercent + '%'}
+            icon={<ClipboardCheck className="h-4 w-4" />}
+            tone={totals.readinessPercent >= 80 ? 'good' : totals.readinessPercent >= 50 ? 'warn' : 'danger'}
+            hint={
+              'Баллов ' + totals.readinessPoints + ' из ' + totals.readinessMaxPoints + ' · самопроверка' +
+              (showAsAllHint ? ' по ' + totals.entitiesCount + ' организациям' : '')
+            }
+          />
         </div>
 
-        <div className="grid grid-cols-12 gap-4">
-          {/* Hero */}
-          <section className="col-span-12 xl:col-span-5">
-            <div className="lg-card p-5 h-full flex flex-col justify-between">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-gradient-to-br from-blue-400/30 to-indigo-500/10 blur-2xl"
-              />
-              <div className="relative">
-                <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  <Building2 className="w-3.5 h-3.5" />
-                  Рабочее пространство
-                </div>
-                <div className="mt-3 flex items-baseline gap-2">
-                  <span className="text-4xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-                    {totalRows}
-                  </span>
-                  <span className="text-sm text-slate-500 dark:text-slate-400">записей в базе</span>
-                </div>
-                <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-                  {[
-                    { label: 'таблиц', value: state.tabs.length },
-                    { label: 'организаций', value: state.entities.length },
-                    { label: 'шаблонов', value: state.templates.length }
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-2xl bg-white/60 dark:bg-slate-900/50 border border-white/70 dark:border-slate-700/50 py-2"
-                    >
-                      <div className="text-lg font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-                        {item.value}
-                      </div>
-                      <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        {item.label}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="relative mt-5 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenDeadlineControl}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-3 py-2 text-xs font-semibold hover:opacity-90 transition-opacity"
-                >
-                  <CalendarClock className="w-4 h-4" />
-                  Контроль сроков
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenWorkspaceModal}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/70 dark:bg-slate-900/60 border border-white/80 dark:border-slate-700/60 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors"
-                >
-                  <FolderOpen className="w-4 h-4" />
-                  Рабочая папка
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* KPI */}
-          <section className="col-span-12 xl:col-span-7 grid grid-cols-2 gap-4">
-            {kpis.map((kpi) => (
-              <div key={kpi.label} className="lg-card p-4 flex flex-col justify-between">
-                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                  <span className="text-[11px] font-medium uppercase tracking-wide">{kpi.label}</span>
-                  {kpi.icon}
-                </div>
-                <div className={`mt-2 text-3xl font-semibold tabular-nums ${kpi.tone}`}>{kpi.value}</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">{kpi.hint}</div>
-              </div>
-            ))}
-          </section>
-
-          {/* ГИТ Inspection Readiness */}
-          <section className="col-span-12" data-testid="git-readiness-card">
-            <div className="lg-card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 font-bold text-sm tabular-nums ${
-                      gitReadiness.level === 'high'
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : gitReadiness.level === 'medium'
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                          : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                    }`}
-                  >
-                    {gitReadiness.scorePercent}%
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                        <ClipboardCheck className="w-4 h-4 text-slate-500" />
-                        <span>Готовность к проверке ГИТ</span>
-                      </h3>
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                          gitReadiness.level === 'high'
-                            ? 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : gitReadiness.level === 'medium'
-                              ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                              : 'bg-rose-100/90 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                        }`}
-                      >
-                        {gitReadiness.levelLabel}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span>Баллов: {gitReadiness.totalPoints} из {gitReadiness.maxPoints}</span>
-                      <span>Без замечаний: {gitReadiness.passedCount}</span>
-                      <span>Предупреждений: {gitReadiness.warningCount}</span>
-                      <span className={gitReadiness.criticalCount > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
-                        Критических: {gitReadiness.criticalCount}
-                      </span>
-                    </div>
-                    <div className="text-[12px] text-[color:var(--lg-text-secondary)] mt-1">
-                      Самопроверка по данным базы, не заключение ГИТ
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <AppButton
-                    variant="secondary"
-                    size="xs"
-                    disabled={exportingFormat !== null}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    onClick={() => void handleExportGitReport('docx')}
-                  >
-                    {exportingFormat === 'docx' ? 'DOCX...' : 'DOCX'}
-                  </AppButton>
-                  <AppButton
-                    variant="secondary"
-                    size="xs"
-                    disabled={exportingFormat !== null}
-                    icon={<FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
-                    onClick={() => void handleExportGitReport('xlsx')}
-                  >
-                    Excel
-                  </AppButton>
-                  <AppButton
-                    variant="primary"
-                    size="xs"
-                    onClick={() => setIsReadinessModalOpen(true)}
-                  >
-                    Подробнее ({gitReadiness.checks.length})
-                  </AppButton>
-                </div>
-              </div>
-
-              {gitReadiness.gaps.length === 0 ? (
-                <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 px-4 py-3 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <span>Все обязательные контуры охраны труда (СОУТ, 29н, 766н, обучение, медосмотры, сроки и ЛНА) в порядке.</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {gitReadiness.gaps.slice(0, 4).map((gap) => (
-                    <div
-                      key={gap.id}
-                      className="flex items-start justify-between gap-3 rounded-2xl bg-white/60 dark:bg-slate-900/45 border border-white/75 dark:border-slate-700/50 px-3 py-2.5"
-                    >
-                      <div className="flex items-start gap-2 min-w-0">
-                        {gap.severity === 'critical' ? (
-                          <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                        ) : (
-                          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                        )}
-                        <div className="min-w-0">
-                          <div
-                            className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate"
-                            title={gap.title}
-                          >
-                            {gap.title}
-                          </div>
-                          <div
-                            className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2"
-                            title={gap.description}
-                          >
-                            {gap.description}
-                          </div>
-                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-                            {gap.legalBasis}
-                          </div>
-                        </div>
-                      </div>
-                      {gap.actionTarget && gap.actionLabel && (
-                        <button
-                          type="button"
-                          onClick={() => handleGitAction(gap.actionTarget)}
-                          className="shrink-0 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
-                        >
-                          {gap.actionLabel}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Deadline feed */}
-          <section className="col-span-12 xl:col-span-7">
-            <div className="lg-card p-5 h-full">
-              <CardTitle
-                icon={<Activity className="w-4 h-4" />}
+        <div className="mt-4 grid grid-cols-12 gap-4">
+          <div className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-7 2xl:col-span-8">
+            {/* Attention */}
+            <SoftCard className="p-4 sm:p-5">
+              <SectionTitle
+                icon={<Activity className="h-4 w-4" />}
+                hint="Просроченные и наступающие контрольные сроки. Нажмите на строку, чтобы перейти к записи."
                 action={
                   <button
                     type="button"
                     onClick={onOpenDeadlineControl}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-blue-700 hover:bg-blue-50 hover:underline dark:text-blue-300 dark:hover:bg-blue-950/40"
                   >
-                    Все события
-                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    Все сроки
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 }
               >
-                Ближайшие и просроченные
-              </CardTitle>
+                Требует внимания
+                {metrics.attentionEvents.length > 0 && (
+                  <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                    {metrics.attentionEvents.length}
+                  </span>
+                )}
+              </SectionTitle>
 
-              {priorityEvents.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300/70 dark:border-slate-700/70 px-4 py-6 text-center">
-                  <ShieldCheck className="mx-auto w-6 h-6 text-emerald-500 mb-2" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Срочных событий нет
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Все сроки под контролем либо столбцы «Контроль сроков» ещё не настроены.
-                  </p>
+              {metrics.attentionEvents.length === 0 ? (
+                <div className="flex items-start gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 px-4 py-3.5 text-[12px] leading-relaxed text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="font-semibold">Срочных событий нет</div>
+                    <div className="mt-0.5 text-[11px] opacity-80">
+                      Просрочек и ближайших контрольных сроков по выбранной области не найдено.
+                    </div>
+                  </div>
                 </div>
               ) : (
-                <ul className="space-y-2">
-                  {priorityEvents.map((event) => {
-                    const tone = STATUS_TONE[event.evaluation.status];
-                    const eventMeta = `${event.columnName} · ${event.tabName}${
-                      event.evaluation.effectiveNextDate
-                        ? ` · ${formatIsoToDisplay(event.evaluation.effectiveNextDate)}`
-                        : ''
-                    }`;
-                    return (
-                      <li
-                        key={event.eventId}
-                        className="group flex items-center gap-3 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-2.5"
-                      >
-                        <span className={`h-2 w-2 rounded-full ${tone.dot} shrink-0`} aria-hidden="true" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100"
-                              title={event.rowIdentifier}
-                            >
-                              {event.rowIdentifier}
-                            </span>
-                            <span
-                              className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}
-                            >
-                              {tone.label}
-                            </span>
-                          </div>
-                          <div
-                            className="truncate text-[11px] text-slate-500 dark:text-slate-400"
-                            title={eventMeta}
-                          >
-                            {eventMeta}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                            {remainingLabel(event)}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => (onJumpToEvent ? onJumpToEvent(event) : onOpenDeadlineControl())}
-                            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                          >
-                            Перейти
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </section>
-
-          {/* Entities */}
-          <section className="col-span-12 xl:col-span-5">
-            <div className="lg-card p-5 h-full">
-              <CardTitle icon={<Building2 className="w-4 h-4" />}>Организации</CardTitle>
-              <ul className="space-y-1.5">
-                {entities.map(({ entity, rows, tabs }) => {
-                  const isActive = entity.id === state.activeEntityId;
-                  const entityName = entity.profile.shortName || entity.profile.fullName;
-                  const entityStats = `${tabs} таблиц · ${rows} записей`;
-                  return (
-                    <li key={entity.id}>
+                <ul className="space-y-1.5">
+                  {metrics.attentionEvents.slice(0, 6).map((event) => (
+                    <li key={event.eventId}>
                       <button
                         type="button"
-                        onClick={() => onSelectEntity(entity.id)}
-                        className={`w-full flex items-center justify-between gap-3 rounded-2xl px-3 py-2 text-left transition-colors ${
-                          isActive
-                            ? 'bg-slate-900/90 text-white dark:bg-white/90 dark:text-slate-900'
-                            : 'bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 hover:bg-white/80 dark:hover:bg-slate-800/70'
-                        }`}
+                        onClick={() => (onJumpToEvent ? onJumpToEvent(event) : onOpenDeadlineControl())}
+                        className="group flex w-full items-start gap-3 rounded-xl border border-transparent px-2 py-2 text-left transition-colors hover:border-slate-200/80 hover:bg-white/75 dark:hover:border-slate-700/60 dark:hover:bg-slate-800/60"
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-semibold" title={entityName}>
-                            {entityName}
+                        <span className={'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + STATUS_DOT[event.evaluation.status]} aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-[12px] font-semibold leading-snug text-slate-800 dark:text-slate-100">
+                            {event.rowIdentifier}
                           </span>
-                          <span
-                            className={`block truncate text-[11px] ${
-                              isActive ? 'text-white/70 dark:text-slate-900/70' : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                            title={entityStats}
-                          >
-                            {entityStats}
+                          <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                            {event.columnName} · {event.tabName}
+                            {scopeAll ? ' · ' + event.entityName : ''}
                           </span>
                         </span>
-                        {isActive && <span className="text-[11px] font-semibold uppercase tracking-wide">активна</span>}
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className={'whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-semibold ' + STATUS_CHIP[event.evaluation.status]}>
+                            {event.evaluation.statusLabel}
+                          </span>
+                          <span className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            {remainingLabel(event)}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SoftCard>
+
+            {/* Pipeline */}
+            <SoftCard className="p-4 sm:p-5">
+              <SectionTitle
+                icon={<GraduationCap className="h-4 w-4" />}
+                hint="Обязательства сотрудников по этапам: что уже закрыто, что в работе и где есть просрочка."
+                action={
+                  <button
+                    type="button"
+                    onClick={onOpenEmployees}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-blue-700 hover:bg-blue-50 hover:underline dark:text-blue-300 dark:hover:bg-blue-950/40"
+                  >
+                    Открыть сотрудников
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                }
+              >
+                Конвейер приёма и допуска
+              </SectionTitle>
+
+              {totals.obligations.total === 0 ? (
+                <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-slate-300/80 px-4 py-4 text-[12px] leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">Пакеты обязанностей ещё не рассчитаны</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {totals.employeesCount === 0
+                        ? 'В выбранной области пока нет сотрудников.'
+                        : 'Сотрудников без пакета: ' + metrics.employeesWithoutPackage + '. Откройте карточку сотрудника или рассчитайте пакеты для всех.'}
+                    </div>
+                  </div>
+                  {totals.employeesCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenEmployees}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 dark:bg-white dark:text-slate-900"
+                    >
+                      Перейти к сотрудникам
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                    {metrics.pipeline.map((stage) => {
+                      const pct = stage.total > 0 ? Math.round((stage.done / stage.total) * 100) : 0;
+                      return (
+                        <div
+                          key={stage.moduleId}
+                          className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/70 p-3 dark:border-slate-700/55 dark:bg-slate-900/55"
+                        >
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                            <span className="text-slate-400">{stageIcon(stage.moduleId)}</span>
+                            <span className="break-words">{stage.title}</span>
+                          </div>
+                          <div className="mt-2 flex items-baseline gap-1.5">
+                            <span className="text-[22px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{stage.pending}</span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">в работе</span>
+                          </div>
+                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/70" aria-hidden="true">
+                            <div className="h-full rounded-full bg-emerald-500/80" style={{ width: pct + '%' }} />
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            <span>готово {stage.done} из {stage.total}</span>
+                            {stage.overdue > 0 && (
+                              <span className="font-semibold text-rose-600 dark:text-rose-400">просрочено {stage.overdue}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>Всего обязательств: <strong className="tabular-nums text-slate-700 dark:text-slate-200">{totals.obligations.total}</strong></span>
+                    <span>Выполнено: <strong className="tabular-nums text-emerald-700 dark:text-emerald-300">{totals.obligations.done}</strong></span>
+                    {metrics.employeesWithoutPackage > 0 && (
+                      <span className="font-medium text-amber-700 dark:text-amber-300">Без пакета сотрудников: {metrics.employeesWithoutPackage}</span>
+                    )}
+                  </div>
+                </>
+              )}
+            </SoftCard>
+
+            {/* Recent documents (left bottom on wide screens) */}
+            <SoftCard className="hidden p-4 sm:p-5 xl:block">
+              <SectionTitle
+                icon={<FileText className="h-4 w-4" />}
+                hint="Последние сформированные документы по выбранной области."
+                action={
+                  <button
+                    type="button"
+                    onClick={onOpenGeneratedDocs}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-blue-700 hover:bg-blue-50 hover:underline dark:text-blue-300 dark:hover:bg-blue-950/40"
+                  >
+                    Реестр
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                }
+              >
+                Недавние документы
+              </SectionTitle>
+              {metrics.recentDocs.length === 0 ? (
+                <p className="text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Документы ещё не формировались. Начните с раздела «Шаблоны» — документы создаются по тегам и сохраняются локально.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
+                  {metrics.recentDocs.map((doc) => (
+                    <li key={doc.entityId + ':' + doc.id}>
+                      <button
+                        type="button"
+                        onClick={onOpenGeneratedDocs}
+                        className="flex w-full items-start justify-between gap-3 rounded-lg px-1 py-2 text-left hover:bg-white/70 dark:hover:bg-slate-800/50"
+                      >
+                        <span className="min-w-0">
+                          <span className="block break-words text-[12px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{doc.title}</span>
+                          <span className="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">
+                            {doc.category} · {doc.dateFormatted}{scopeAll ? ' · ' + doc.entityName : ''}
+                          </span>
+                        </span>
+                        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SoftCard>
+          </div>
+
+          <aside className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-5 2xl:col-span-4">
+            {/* Readiness */}
+            <SoftCard className="p-4 sm:p-5" data-testid="git-readiness-card">
+              <SectionTitle
+                icon={<ClipboardCheck className="h-4 w-4" />}
+                hint="Самопроверка по данным базы, не заключение ГИТ."
+              >
+                Готовность к проверке ГИТ
+              </SectionTitle>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="relative h-20 w-20 shrink-0">
+                  <svg viewBox="0 0 80 80" className="h-20 w-20 -rotate-90" aria-hidden="true">
+                    <circle cx="40" cy="40" r={RING_RADIUS} fill="none" stroke="currentColor" strokeWidth="7" className="text-slate-200 dark:text-slate-700" />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r={RING_RADIUS}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={RING_CIRCUMFERENCE}
+                      strokeDashoffset={RING_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, totals.readinessPercent)) / 100)}
+                      className={totals.readinessPercent >= 80 ? 'text-emerald-500' : totals.readinessPercent >= 50 ? 'text-amber-500' : 'text-rose-500'}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center text-[17px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">
+                    {totals.readinessPercent}%
+                  </div>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+                    {scopeAll ? readinessLabel(totals.readinessPercent) + ' готовность' : activeMetrics?.readiness.levelLabel || readinessLabel(totals.readinessPercent)}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    <span>Баллов: <strong className="tabular-nums text-slate-700 dark:text-slate-200">{totals.readinessPoints} из {totals.readinessMaxPoints}</strong></span>
+                    <span>Без замечаний: {totals.passedCount}</span>
+                    <span>Предупреждений: {totals.warningCount}</span>
+                    <span className={totals.criticalCount > 0 ? 'font-semibold text-rose-600 dark:text-rose-400' : ''}>Критических: {totals.criticalCount}</span>
+                  </div>
+                  {showAsAllHint && (
+                    <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Суммарно по {totals.entitiesCount} организациям</div>
+                  )}
+                </div>
+              </div>
+
+              {metrics.topGaps.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {metrics.topGaps.map((item) => (
+                    <li key={item.entityId + ':' + item.gap.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleGapClick(item)}
+                        className="flex w-full items-start gap-2 rounded-xl border border-slate-200/70 bg-white/65 px-2.5 py-2 text-left transition-colors hover:bg-white dark:border-slate-700/55 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
+                      >
+                        {item.gap.severity === 'critical' ? (
+                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+                        ) : (
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                        )}
+                        <span className="min-w-0">
+                          <span className="block break-words text-[12px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{item.gap.title}</span>
+                          {scopeAll && (
+                            <span className="mt-0.5 block break-words text-[11px] text-blue-700 dark:text-blue-300">{item.entityName} — открыть юрлицо</span>
+                          )}
+                          {!scopeAll && item.gap.actionLabel && (
+                            <span className="mt-0.5 block text-[11px] text-blue-700 dark:text-blue-300">{item.gap.actionLabel}</span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {!scopeAll ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <AppButton variant="primary" size="xs" onClick={() => setIsReadinessModalOpen(true)}>
+                    Подробнее ({gitReadiness.checks.length})
+                  </AppButton>
+                  <AppButton variant="secondary" size="xs" disabled={exportingFormat !== null} icon={<Download className="h-3.5 w-3.5" />} onClick={() => void handleExportGitReport('docx')}>
+                    {exportingFormat === 'docx' ? 'DOCX…' : 'DOCX'}
+                  </AppButton>
+                  <AppButton variant="secondary" size="xs" disabled={exportingFormat !== null} icon={<FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />} onClick={() => void handleExportGitReport('xlsx')}>
+                    Excel
+                  </AppButton>
+                </div>
+              ) : (
+                <p className="mt-4 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Выберите организацию в списке ниже, чтобы открыть чек-лист и выгрузить отчёт по ней.
+                </p>
+              )}
+            </SoftCard>
+
+            {/* Organizations */}
+            <SoftCard className="p-4 sm:p-5">
+              <SectionTitle icon={<Building2 className="h-4 w-4" />} hint={scopeAll ? 'Показатели каждой организации. Нажмите, чтобы перейти к её дашборду.' : 'Нажмите на организацию, чтобы переключить активное юрлицо.'}>
+                Организации
+              </SectionTitle>
+              <ul className="space-y-1.5">
+                {metrics.entities.map((item) => {
+                  const active = item.isActive;
+                  const activeRow = active && !scopeAll;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => focusEntity(item.id)}
+                        className={
+                          'flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ' +
+                          (activeRow
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                            : 'border border-slate-200/70 bg-white/65 hover:bg-white dark:border-slate-700/55 dark:bg-slate-900/50 dark:hover:bg-slate-800/70')
+                        }
+                      >
+                        <span className="min-w-0">
+                          <span className="block break-words text-[12px] font-semibold leading-snug">{item.name}</span>
+                          <span className={'mt-0.5 block break-words text-[11px] ' + (activeRow ? 'text-white/70 dark:text-slate-900/70' : 'text-slate-500 dark:text-slate-400')}>
+                            {item.employeesCount} сотр. · просрочено {item.deadlines.overdue} · готовность {item.readiness.scorePercent}%
+                          </span>
+                        </span>
+                        {active ? (
+                          <span className={'shrink-0 whitespace-nowrap text-[10px] font-semibold uppercase tracking-wide ' + (activeRow ? 'text-white/75 dark:text-slate-900/70' : 'text-slate-500 dark:text-slate-400')}>
+                            активна
+                          </span>
+                        ) : (
+                          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                        )}
                       </button>
                     </li>
                   );
                 })}
               </ul>
-            </div>
-          </section>
+            </SoftCard>
 
-          {/* Quick actions */}
-          <section className="col-span-12 md:col-span-6 xl:col-span-4">
-            <div className="lg-card p-5 h-full">
-              <CardTitle icon={<Sparkles className="w-4 h-4" />}>Быстрые действия</CardTitle>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: 'Шаблоны', icon: <FileText className="w-4 h-4" />, onClick: onOpenTemplates },
-                  { label: 'Документы', icon: <FileSpreadsheet className="w-4 h-4" />, onClick: onOpenGeneratedDocs },
-                  { label: 'Сотрудники', icon: <Users className="w-4 h-4" />, onClick: onOpenEmployees },
-                  { label: 'Модули', icon: <Blocks className="w-4 h-4" />, onClick: onOpenModules },
-                  { label: 'Резервная копия', icon: <Database className="w-4 h-4" />, onClick: onOpenBackup },
-                  { label: 'Сроки', icon: <CalendarClock className="w-4 h-4" />, onClick: onOpenDeadlineControl }
-                ].map((action) => (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={action.onClick}
-                    className="flex flex-col items-start gap-2 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-3 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span className="text-slate-400 dark:text-slate-500">{action.icon}</span>
-                    {action.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* Recent docs */}
-          <section className="col-span-12 md:col-span-6 xl:col-span-8">
-            <div className="lg-card p-5 h-full">
-              <CardTitle
-                icon={<FileText className="w-4 h-4" />}
+            {/* Recent documents for narrow layouts */}
+            <SoftCard className="p-4 sm:p-5 xl:hidden">
+              <SectionTitle
+                icon={<FileText className="h-4 w-4" />}
                 action={
-                  <button
-                    type="button"
-                    onClick={onOpenGeneratedDocs}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                  >
-                    Реестр
-                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  <button type="button" onClick={onOpenGeneratedDocs} className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-blue-700 hover:underline dark:text-blue-300">
+                    Реестр <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 }
               >
                 Недавние документы
-              </CardTitle>
-
-              {recentDocs.length === 0 ? (
-                <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                  Пока нет сгенерированных документов. Создайте первый из раздела «Шаблоны».
-                </p>
+              </SectionTitle>
+              {metrics.recentDocs.length === 0 ? (
+                <p className="text-[12px] text-slate-500 dark:text-slate-400">Документы ещё не формировались.</p>
               ) : (
                 <ul className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
-                  {recentDocs.map((doc) => (
-                    <li key={doc.id} className="flex items-center justify-between gap-3 py-2">
-                      <div className="min-w-0">
-                        <div
-                          className="truncate text-[12px] font-medium text-slate-800 dark:text-slate-100"
-                          title={doc.title || doc.fileName}
-                        >
-                          {doc.title || doc.fileName}
-                        </div>
-                        <div
-                          className="truncate text-[11px] text-slate-500 dark:text-slate-400"
-                          title={`${doc.category} · ${doc.dateFormatted}${
-                            doc.sourceTabName ? ` · ${doc.sourceTabName}` : ''
-                          }`}
-                        >
-                          {doc.category} · {doc.dateFormatted}
-                          {doc.sourceTabName ? ` · ${doc.sourceTabName}` : ''}
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                        {doc.sizeFormatted}
-                      </span>
+                  {metrics.recentDocs.slice(0, 3).map((doc) => (
+                    <li key={doc.entityId + ':' + doc.id} className="py-2">
+                      <div className="break-words text-[12px] font-semibold text-slate-800 dark:text-slate-100">{doc.title}</div>
+                      <div className="break-words text-[11px] text-slate-500 dark:text-slate-400">{doc.category} · {doc.dateFormatted}{scopeAll ? ' · ' + doc.entityName : ''}</div>
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
-          </section>
-
-          {/* Пакеты документов по сотрудникам */}
-          <section className="col-span-12">
-            <div className="lg-card p-5">
-              <CardTitle
-                icon={<Users className="w-4 h-4" />}
-                action={
-                  <button
-                    type="button"
-                    onClick={onOpenEmployees}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                  >
-                    Все сотрудники
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                }
-              >
-                Пакеты документов
-              </CardTitle>
-
-              <div className="mb-3 flex flex-wrap gap-2 text-[11px]">
-                <span className="rounded-md bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-700/50 px-2.5 py-1 text-slate-600 dark:text-slate-300">
-                  сотрудников: <strong className="tabular-nums">{packageStats.total}</strong>
-                </span>
-                <span
-                  className={`rounded-md px-2.5 py-1 border ${
-                    packageStats.withoutPackage > 0
-                      ? 'bg-amber-100/80 text-amber-800 border-amber-200/70 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900/50'
-                      : 'bg-white/75 text-slate-600 border-slate-200/80 dark:bg-slate-900/65 dark:text-slate-300 dark:border-slate-700/50'
-                  }`}
-                >
-                  без пакета: <strong className="tabular-nums">{packageStats.withoutPackage}</strong>
-                </span>
-                <span
-                  className={`rounded-md px-2.5 py-1 border ${
-                    packageStats.overdue > 0
-                      ? 'bg-rose-100/80 text-rose-700 border-rose-200/70 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-900/50'
-                      : 'bg-white/75 text-slate-600 border-slate-200/80 dark:bg-slate-900/65 dark:text-slate-300 dark:border-slate-700/50'
-                  }`}
-                >
-                  с просрочкой: <strong className="tabular-nums">{packageStats.overdue}</strong>
-                </span>
-              </div>
-
-              {!employeesTab ? (
-                <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                  Модуль «Сотрудники» отключён. Включите его в разделе «Модули», чтобы вести пакеты
-                  документов.
-                </p>
-              ) : packageIssues.length === 0 ? (
-                <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                  Все пакеты укомплектованы, просрочек нет.
-                </p>
-              ) : (
-                <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {packageIssues.map((item) => {
-                    const packageSummary =
-                      item.total === 0
-                        ? 'пакет не рассчитан'
-                        : `выполнено ${item.done} из ${item.total}` +
-                          (item.nextDue ? ` · ближайший ${formatIsoToDisplay(item.nextDue)}` : '');
-                    return (
-                    <li key={item.row.id}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenEmployeeCard(item.row.id)}
-                        className="w-full flex items-center justify-between gap-3 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-2 text-left hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
-                      >
-                        <span className="min-w-0">
-                          <span
-                            className="block truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100"
-                            title={item.name}
-                          >
-                            {item.name}
-                          </span>
-                          <span
-                            className="block truncate text-[11px] text-slate-500 dark:text-slate-400"
-                            title={packageSummary}
-                          >
-                            {packageSummary}
-                          </span>
-                        </span>
-                        {item.overdue > 0 ? (
-                          <span className="shrink-0 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                            просрочено {item.overdue}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                            нет пакета
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </section>
-
-          {/* Tabs overview */}
-          <section className="col-span-12">
-            <div className="lg-card p-5">
-              <CardTitle icon={<LayoutGrid className="w-4 h-4" />}>Таблицы организации</CardTitle>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
-                {state.tabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => onSelectTab(tab.id)}
-                    className="flex flex-col items-start gap-1 rounded-2xl bg-white/55 dark:bg-slate-900/45 border border-white/70 dark:border-slate-700/50 px-3 py-2.5 text-left hover:bg-white/85 dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <span
-                      className="truncate w-full text-[12px] font-semibold text-slate-800 dark:text-slate-100"
-                      title={tab.name}
-                    >
-                      {tab.name}
-                    </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                      {tab.rows.length} записей · {tab.columns.length} столбцов
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
+            </SoftCard>
+          </aside>
         </div>
       </div>
 
-      {/* ГИТ Readiness Details Modal */}
+      {/* Readiness details — always for the active entity (opened only in entity scope). */}
       <AppModal
         isOpen={isReadinessModalOpen}
         onClose={() => setIsReadinessModalOpen(false)}
@@ -912,55 +789,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         heightClass="max-h-[90vh]"
         bodyScroll
         bodyClassName="p-5 space-y-4 text-xs"
-        icon={<ClipboardCheck className="w-5 h-5" />}
+        icon={<ClipboardCheck className="h-5 w-5" />}
         iconTone={gitReadiness.level === 'high' ? 'emerald' : gitReadiness.level === 'medium' ? 'amber' : 'red'}
-        title={`Готовность к проверке ГИТ — ${gitReadiness.scorePercent}%`}
-        subtitle={`${gitReadiness.entityName}${gitReadiness.entityInn ? ` (ИНН ${gitReadiness.entityInn})` : ''} · ${gitReadiness.levelLabel}`}
+        title={'Готовность к проверке ГИТ — ' + gitReadiness.scorePercent + '%'}
+        subtitle={gitReadiness.entityName + (gitReadiness.entityInn ? ' (ИНН ' + gitReadiness.entityInn + ')' : '') + ' · ' + gitReadiness.levelLabel}
         footer={
           <div className="flex flex-wrap items-center justify-between w-full gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <AppButton
-                variant="secondary"
-                size="sm"
-                disabled={exportingFormat !== null}
-                icon={<Download className="w-3.5 h-3.5" />}
-                onClick={() => void handleExportGitReport('docx')}
-              >
+              <AppButton variant="secondary" size="sm" disabled={exportingFormat !== null} icon={<Download className="h-3.5 w-3.5" />} onClick={() => void handleExportGitReport('docx')}>
                 Скачать Word (.docx)
               </AppButton>
-              <AppButton
-                variant="secondary"
-                size="sm"
-                disabled={exportingFormat !== null}
-                icon={<FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
-                onClick={() => void handleExportGitReport('xlsx')}
-              >
+              <AppButton variant="secondary" size="sm" disabled={exportingFormat !== null} icon={<FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />} onClick={() => void handleExportGitReport('xlsx')}>
                 Выгрузить Excel (.xlsx)
               </AppButton>
             </div>
-            <AppButton variant="primary" size="sm" onClick={() => setIsReadinessModalOpen(false)}>
-              Закрыть
-            </AppButton>
+            <AppButton variant="primary" size="sm" onClick={() => setIsReadinessModalOpen(false)}>Закрыть</AppButton>
           </div>
         }
       >
         <>
-          <StatusBanner
-            variant={gitReadiness.level === 'high' ? 'success' : gitReadiness.level === 'medium' ? 'warning' : 'error'}
-            compact
-          >
-            Итоговый балл: <strong>{gitReadiness.totalPoints} из {gitReadiness.maxPoints}</strong> ({gitReadiness.scorePercent}%).
-            Пройдено разделов: {gitReadiness.passedCount}, замечаний: {gitReadiness.warningCount}, критических пробелов: {gitReadiness.criticalCount}.
-          </StatusBanner>
-
-          <StatusBanner variant="info" compact>
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/60 bg-white/70 dark:bg-slate-900/50 px-3 py-2.5 leading-relaxed text-slate-600 dark:text-slate-300">
+            Итоговый балл: <strong>{gitReadiness.totalPoints} из {gitReadiness.maxPoints}</strong> ({gitReadiness.scorePercent}%). Пройдено разделов: {gitReadiness.passedCount}, замечаний: {gitReadiness.warningCount}, критических пробелов: {gitReadiness.criticalCount}.
+          </div>
+          <div className="rounded-xl border border-sky-200/70 bg-sky-50/70 px-3 py-2.5 leading-relaxed text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
             {GIT_READINESS_DISCLAIMER}
-          </StatusBanner>
-
+          </div>
           <div className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Чек-лист по 9 разделам проверки
-            </div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Чек-лист по 9 разделам проверки</div>
             <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
               {gitReadiness.checks.map((chk) => (
                 <div key={chk.id} className="p-3 flex items-start justify-between gap-3">
@@ -974,26 +829,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     )}
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-800 dark:text-slate-100">
-                          {chk.title}
-                        </span>
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
-                          {chk.score}/{chk.maxScore}
-                        </span>
+                        <span className="font-semibold break-words text-slate-800 dark:text-slate-100">{chk.title}</span>
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">{chk.score}/{chk.maxScore}</span>
                       </div>
-                      <div className="text-slate-600 dark:text-slate-300">{chk.summary}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="break-words leading-relaxed text-slate-600 dark:text-slate-300">{chk.summary}</div>
+                      <div className="break-words text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                         {chk.details} · <span className="italic">{chk.legalBasis}</span>
                       </div>
                     </div>
                   </div>
                   {chk.actionTarget && chk.actionLabel && (
-                    <AppButton
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => handleGitAction(chk.actionTarget)}
-                      className="shrink-0"
-                    >
+                    <AppButton variant="secondary" size="xs" onClick={() => handleGitAction(chk.actionTarget)} className="shrink-0">
                       {chk.actionLabel}
                     </AppButton>
                   )}
