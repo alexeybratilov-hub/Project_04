@@ -1359,6 +1359,11 @@ export default function App() {
       let text =
         `Архив «${result.fileName}» собран: организаций — ${manifest.counts.entities}, ` +
         `строк — ${manifest.counts.rows}, документов — ${manifest.includedDocuments.length}.`;
+      if (manifest.clientIncluded) {
+        text += ` Клиент включён: ${manifest.clientFileName || 'ОТ-База.exe'} (распакуйте ZIP и запустите EXE).`;
+      } else {
+        text += ' ВНИМАНИЕ: архив без клиентского EXE (браузерный режим) — только для импорта.';
+      }
       if (manifest.missingDocuments.length > 0) {
         text += ` Недоступно документов: ${manifest.missingDocuments.length} (см. manifest.json).`;
       }
@@ -1866,7 +1871,6 @@ export default function App() {
         onFullBackup={() => setIsBackupOpen(true)}
         onRestore={() => setIsBackupOpen(true)}
         onOpenPortableModal={() => setIsWindowsPortableOpen(true)}
-        onOpenWorkspaceModal={() => setIsWorkspaceModalOpen(true)}
         onOpenModules={() => setIsModulesOpen(true)}
         onOpenAuditLog={() => setIsAuditLogOpen(true)}
         workspaceFolderName={workspaceFolderName}
@@ -2009,8 +2013,8 @@ export default function App() {
           }}
           onOpenGeneratedDocs={() => setIsGeneratedDocsOpen(true)}
           onOpenBackup={() => setIsBackupOpen(true)}
-          onQuickArchive={handleQuickPortableArchive}
           onOpenWorkspaceModal={() => setIsWorkspaceModalOpen(true)}
+          onQuickArchive={handleQuickPortableArchive}
           onOpenRelationsAudit={() => {
             setIsRelationsAuditMode(true);
             setIsRelationsSchemaOpen(true);
@@ -2151,7 +2155,6 @@ export default function App() {
           usbDisconnected={usbDisconnected}
           databaseDirectory={dbState.settings.databaseDirectory}
           workspaceFolderName={workspaceFolderName}
-          onOpenWorkspaceModal={() => setIsWorkspaceModalOpen(true)}
           llmConfig={dbState.llmConfig}
           onOpenLLMStudio={() => {
             setLlmInitialSubTab('settings');

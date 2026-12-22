@@ -44,6 +44,26 @@ namespace OtBaza
             return _root;
         }
 
+        /// <summary>Имя файла запущенного клиента (для упаковки его в переносной архив).</summary>
+        public string GetClientFileName()
+        {
+            try
+            {
+                return Path.GetFileName(Assembly.GetExecutingAssembly().Location);
+            }
+            catch
+            {
+                return "OT-Baza.exe";
+            }
+        }
+
+        /// <summary>Содержимое запущенного EXE в base64: архив для флешки должен быть самодостаточным.</summary>
+        public string GetClientExecutableBase64()
+        {
+            string exePath = Assembly.GetExecutingAssembly().Location;
+            return Convert.ToBase64String(File.ReadAllBytes(exePath));
+        }
+
         public bool IsPortable()
         {
             return _isPortable;

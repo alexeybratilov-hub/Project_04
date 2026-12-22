@@ -317,7 +317,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           label: isQuickArchiveBusy ? 'Сборка архива...' : 'Архив для переноса',
           onClick: () => void handleQuickArchive(),
           icon: <Archive className="h-3.5 w-3.5" />,
-          title: 'Одним нажатием собрать ZIP: база, настройки, шаблоны и сгенерированные документы',
+          title: 'Одним нажатием собрать самодостаточный ZIP: клиент EXE, установщик WebView2, база, настройки, шаблоны и документы — распакуйте и работайте',
           disabled: isQuickArchiveBusy
         }]
       : []),

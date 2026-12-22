@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   FileText, Download, Upload, Plus, Trash2,
   Search, Link as LinkIcon, Database,
@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { LLMConfig } from '../types/database';
 import { getLLMProviderPreset } from '../data/llmProviders';
-import { portablePackageService } from '../services/portablePackageService';
 import {
   DeadlineEventItem,
   DeadlineEventsSummary,
@@ -20,7 +19,6 @@ import {
 import { getDeadlineStatusToneClasses } from './DeadlineCellPopover';
 import { formatDeadlineRemainingHint } from './DeadlineControlView';
 import { Z_INDEX } from './ui/zIndex';
-import { useToast } from './ui/ToastProvider';
 import {
   getMenuOverflowKeys,
   getVisibleMenuKeys,
@@ -37,7 +35,6 @@ interface MenuBarProps {
   onFullBackup: () => void;
   onRestore: () => void;
   onOpenPortableModal: () => void;
-  onOpenWorkspaceModal?: () => void;
   onOpenModules?: () => void;
   onOpenAuditLog?: () => void;
   workspaceFolderName?: string | null;
@@ -122,7 +119,6 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onFullBackup,
   onRestore,
   onOpenPortableModal,
-  onOpenWorkspaceModal,
   onOpenModules,
   onOpenAuditLog,
   workspaceFolderName,
@@ -152,27 +148,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenDeadlineControlTab,
   initialDeadlinePopoverOpen = false
 }) => {
-  const { showToast } = useToast();
   const [activeMenu, setActiveMenu] = useState<ActiveMenu | null>(null);
-  const [windowsAssets, setWindowsAssets] = useState<{ exe: boolean; zip: boolean }>({
-    exe: true,
-    zip: true
-  });
-
-  // The Windows binaries are built separately (MinGW-w64) and may be absent in a
-  // web-only distribution — hide the actions instead of showing dead menu items.
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      portablePackageService.isAssetAvailable('/download/OT-Baza.exe'),
-      portablePackageService.isAssetAvailable('/download/OT-Baza-Windows.zip')
-    ]).then(([exe, zip]) => {
-      if (!cancelled) setWindowsAssets({ exe, zip });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   const [isDeadlinePopoverOpen, setIsDeadlinePopoverOpen] = useState<boolean>(
     initialDeadlinePopoverOpen
   );
@@ -393,64 +369,16 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               role="menuitem"
               tabIndex={-1}
-              onClick={() => { onOpenWorkspaceModal?.(); closeMenu(); }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
-              <span>
-                {workspaceFolderName
+              title={
+                workspaceFolderName
                   ? `Рабочая папка: ${workspaceFolderName}`
-                  : 'Рабочая папка на диске…'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={!windowsAssets.exe}
-              title={windowsAssets.exe ? undefined : 'Windows-сборка отсутствует в этой поставке'}
-              onClick={() => {
-                closeMenu();
-                portablePackageService
-                  .downloadExe()
-                  .then(() => showToast('OT-Baza.exe проверен и сохранён', 'success'))
-                  .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza.exe', 'error'));
-              }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Скачать OT-Baza.exe (.exe файл)</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={!windowsAssets.zip}
-              title={windowsAssets.zip ? undefined : 'Windows-сборка отсутствует в этой поставке'}
-              onClick={() => {
-                closeMenu();
-                portablePackageService
-                  .downloadZip()
-                  .then(() => showToast('OT-Baza-Windows.zip проверен и сохранён', 'success'))
-                  .catch((err: any) => showToast(err?.message || 'Ошибка скачивания OT-Baza-Windows.zip', 'error'));
-              }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 focus:bg-blue-50 dark:focus:bg-blue-950/40 text-slate-700 dark:text-slate-300 font-medium focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Скачать OT-Baza-Windows.zip (Архив)</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
+                  : 'Рабочая папка, параметры Portable и WebView2'
+              }
               onClick={() => { onOpenPortableModal(); closeMenu(); }}
               className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 focus:bg-emerald-50 dark:focus:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-medium focus:outline-hidden"
             >
               <HardDrive className="w-3.5 h-3.5" />
-              <span>Параметры папки и Portable...</span>
+              <span>Рабочая папка и Portable…</span>
             </button>
           </>
         );

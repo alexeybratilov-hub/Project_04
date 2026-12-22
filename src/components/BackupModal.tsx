@@ -204,6 +204,13 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         'Архив «' + result.fileName + '» собран: организаций — ' + manifest.counts.entities +
         ', строк — ' + manifest.counts.rows +
         ', документов в ZIP — ' + manifest.includedDocuments.length + '.';
+      if (manifest.clientIncluded) {
+        text += ' Клиент включён: ' + (manifest.clientFileName || 'ОТ-База.exe') +
+          (manifest.webView2InstallerIncluded ? ' + установщик WebView2' : '') +
+          '. Распакуйте ZIP в любую папку и запустите EXE.';
+      } else {
+        text += ' ВНИМАНИЕ: клиентский EXE не включён (браузерный режим) — такой архив подходит только для импорта базы и документов.';
+      }
       if (manifest.missingDocuments.length > 0) {
         text += ' Недоступно документов: ' + manifest.missingDocuments.length + ' (перечислены в manifest.json).';
       }
@@ -614,7 +621,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                       Архив для переноса «одной кнопкой»
                     </h3>
                     <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300 mt-0.5">
-                      Один ZIP: вся база со всеми юрлицами, таблицами, шаблонами, настройками и сгенерированными документами. API-ключ LLM не включается. Архивировать можно и для резервной копии, и для переноса на другой ПК или флешку.
+                      Самодостаточный ZIP: клиентский EXE, установщик WebView2, вся база со всеми юрлицами, таблицами, шаблонами, настройками и сгенерированными документами. Распакуйте в любую папку и запустите EXE — импорт не нужен. API-ключ LLM не включается.
                     </p>
                   </div>
                 </div>

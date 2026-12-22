@@ -283,7 +283,7 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
 - **Модули и правила:** новый модуль `training` («Обучение и стажировка», вкладка `tab_training`, 10 колонок); правила `internship` (при programu стажировки) и `psych_exam` (при psych-коде), периодicityFromProfile для медосмотров; `resolveEmployeeContext` читает новые поля должности. `native/modules.json` не расширялся — нативный WinForms-клиент не входит в объём этого обновления.
 - **АВТОМАТИЗАЦИЯ:** `automationImportService.ts` (листы СПИСОК + ДАННЫЕ, даты, дубли, отчёт, идемпотентное применение), кнопка в `ExcelImportModal.tsx`; `templateContextService.ts` (алиасы {{...}} и вычисляемые теги), `automationDocxTemplates.ts` (10 встроенных DOCX). Исправлен баг OOXML-парсера с самозакрывающимися `<c .../>`/`<xf .../>` (сдвиг колонок в `Exel.xlsm`).
 - **Локальные данные:** `D:/project_04/local-data/ot_database.automation.json` (вне git): 50 сотрудников после склейки дублей, 25 должностей; источник `D:/project_04/АВТОМАТИЗАЦИЯ/Exel.xlsm` не изменяется.
-- **Проверки:** `pnpm lint` — 0 ошибок; `pnpm test` (threads) — 39 файлов / 370 тестов; `pnpm build` — успешно; нативный selftest — 77 OK (не менялся).
+- **Проверки:** `pnpm lint` — 0 ошибок; `pnpm test` (threads) — 40 файлов / 378 тестов; `pnpm build` — успешно; нативный selftest — 77 OK (не менялся).
 
 
 ## 15. Обновление 22.12.2026: переносной ZIP и WebView2 EXE для флешки
@@ -293,3 +293,13 @@ python build_native_windows.py                 # + OT-Baza.exe и ZIP (нуже�
 - `build_desktop_exe.ps1` сохранён в UTF-8 с BOM (Windows PowerShell 5.1 корректно читает кириллицу); актуальный `public/app.html` собирается `pnpm run build:desktop-html`.
 - Артефакты (вне git): `release/OT-Baza-Portable/ОТ-База.exe` (3,6 МБ), `data/ot_database.json` (50 сотрудников/25 должностей), `README.txt`, `WebView2-Runtime/MicrosoftEdgeWebView2Setup.exe`, ZIP `release/OT-Baza-Portable-2026-12-22.zip`. EXE проверен через WebView2 remote debugging: UI загрузился, архив собран (440 726 байт).
 - Тесты: `portableArchiveService.test.ts` — 6. Итого 39 файлов / 370 тестов. Сборка: `pnpm lint` 0, `pnpm test` 370, `pnpm build`, `build:desktop-html`, `build_desktop_exe.ps1` — успешно.
+
+
+## 16. Обновление 22.12.2026: самодостаточный архив v2 и чистка «Файл»
+
+- `MenuBar.tsx`: убраны мёртвые кнопки скачивания EXE/ZIP и состояние `windowsAssets`; отдельная «Рабочая папка…» объединена с Portable в одну строку «Рабочая папка и Portable…» (открывает WindowsPortableModal; WorkspaceFolderModal остался доступен из сайдбара/дашборда). Удалён неиспользуемый проп `onOpenWorkspaceModal` у MenuBar.
+- `launcher_desktop.cs`: `DesktopBridge.GetClientFileName()`/`GetClientExecutableBase64()`; `workspaceFolderService.ts`: чтение клиентского EXE (`readClientExecutable`) и установщика WebView2 (`readWebView2Installer`).
+- `portableArchiveService.ts` v2: ZIP с одной папкой `ОТ-База-Портативная/`, содержит EXE, установщик WebView2, `data/ot_database.json`, `documents/` (активное юрлицо — рабочие пути; остальные — `documents/_entities/<entityId>/`), `settings.json`, `manifest.json`, `README.txt`; manifest version 2 с полями clientIncluded/clientFileName/clientSizeBytes/webView2InstallerIncluded/warnings. `inspectPortableArchive` поддерживает v2 и v1. В браузерном режиме без EXE — предупреждение; функциональность импорта сохранена.
+- Тесты: `portableArchiveService.test.ts` — 9 (v2, без клиента, два юрлица, legacy v1, path traversal); `clientExecutableRead.test.ts` — 2; `FileMenuContract.test.ts` — 3. Итого 40 файлов / 378 тестов.
+- Сборка 22.12.2026 16:33: WebView2 EXE 3 801 600 байт (SHA-256 accc87bc0b8a8176023047e2a9aa0cf8d81e9cbb5163969690383c7733500ef1), флеш-ZIP `release/OT-Baza-Portable-2026-12-22.zip` 3 709 353 байт. Smoke: EXE → ZIP 3 758 259 байт → распаковка → запуск EXE из распакованного архива → 50 сотрудников, 25 должностей, документ «Проверка архива» без импорта.
+- В git: только исходники/тесты/документация; артефакты release, локальная база и тестовые документы — вне репозитория.

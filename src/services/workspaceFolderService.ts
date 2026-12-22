@@ -58,6 +58,8 @@ let connectedHandle: FsDirectoryHandle | null = null;
 export interface DesktopBridge {
   GetRoot(): Promise<string>;
   IsPortable?(): Promise<boolean>;
+  GetClientFileName?(): Promise<string | null>;
+  GetClientExecutableBase64?(): Promise<string | null>;
   OpenRoot(): Promise<void>;
   ReadDatabase(): Promise<string | null>;
   WriteDatabase(json: string): Promise<void>;
@@ -574,6 +576,48 @@ export function __setConnectedHandleForTests(handle: FsDirectoryHandle | null): 
   connectedHandle = handle;
 }
 
+export async function readClientExecutable(): Promise<{ fileName: string; blob: Blob } | null> {
+  const bridge = getDesktopBridge();
+  if (bridge?.GetClientExecutableBase64) {
+    try {
+      const base64 = await bridge.GetClientExecutableBase64();
+      if (!base64) return null;
+      let fileName = 'ОТ-База.exe';
+      if (bridge.GetClientFileName) {
+        try {
+          const actualName = await bridge.GetClientFileName();
+          if (actualName) fileName = actualName;
+        } catch {
+          // имя не критично: используем значение по умолчанию
+        }
+      }
+      const bytes = base64ToBytes(base64);
+      return { fileName, blob: new Blob([bytes], { type: 'application/vnd.microsoft.portable-executable' }) };
+    } catch {
+      return null;
+    }
+  }
+  // Режим рабочей папки (File System Access API): клиент может лежать рядом с data/.
+  try {
+    const blob = await readBinaryFile(['ОТ-База.exe']);
+    if (blob && blob.size > 0) {
+      return { fileName: 'ОТ-База.exe', blob };
+    }
+  } catch {
+    // В браузерном режиме без папки клиент недоступен — архив соберётся без него.
+  }
+  return null;
+}
+
+export async function readWebView2Installer(): Promise<Blob | null> {
+  try {
+    const blob = await readBinaryFile(['WebView2-Runtime', 'MicrosoftEdgeWebView2Setup.exe']);
+    return blob && blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
+}
+
 export const workspaceFolderService = {
   isSupported,
   isDesktop,
@@ -589,6 +633,8 @@ export const workspaceFolderService = {
   createBackup,
   writeBinaryFile,
   readBinaryFile,
+  readClientExecutable,
+  readWebView2Installer,
   deleteWorkspaceFile,
   moveWorkspaceFile,
   listWorkspaceFiles
