@@ -261,7 +261,7 @@ ative/MainForm.cs | Выполнено (две перезапускаемые с
 | ID | Приоритет | Задача | Файлы | Статус |
 |---|---|---|---|---|
 | RUST-01 | P0 | Каркас Rust-проекта (eframe/egui, зависимости, `modules.json`/`initial_db.json` встроены) | `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/assets/*`, `rust/src/catalog.rs` | Выполнено |
-| RUST-02 | P0 | Модель данных и Store: совместимый JSON, атомарная запись `.tmp`→rename, бэкапы до 30 дней, portable/`%LOCALAPPDATA%` путь | `rust/src/model.rs`, `rust/src/store.rs` | Выполнено |
+| RUST-02 | P0 | Модель данных и Store: совместимый JSON, атомарная запись `.tmp`→rename, бэкапы: до 30 копий, portable/`%LOCALAPPDATA%` путь | `rust/src/model.rs`, `rust/src/store.rs` | Выполнено |
 | RUST-03 | P1 | Бизнес-логика: даты, расчёт сроков (дни/месяцы/годы), готовность к проверке | `rust/src/dates.rs`, `rust/src/obligations.rs`, `rust/src/readiness.rs` | Выполнено + 3 теста |
 | RUST-04 | P1 | Документы и таблицы: DOCX (простой), PDF (Helvetica/транслит), XLSX импорт/экспорт, CSV экспорт | `rust/src/documents.rs`, `rust/src/pdf_gen.rs`, `rust/src/xlsx_io.rs`, `rust/src/csv_export.rs` | Выполнено (ограничения зафиксированы) |
 | RUST-05 | P1 | GUI: Дашборд, Сроки, Готовность, Организации, таблицы модулей (CRUD/поиск), Шаблоны/документы, Профиль; диалоги редактирования/подтверждения | `rust/src/app.rs` | Выполнено |

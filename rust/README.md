@@ -5,7 +5,7 @@
 ## Русский
 
 ### Что это
-Автономное Windows-приложение для ведения базы по охране труда: организации, таблицы модулей (штатное расписание, сотрудники, инструктажи, медосмотры, СИЗ и др.), контроль сроков, готовность к проверке, генерация DOCX/PDF, импорт/экспорт XLSX и CSV. Один исполняемый файл, без браузера, Node.js и WebView2.
+Автономное Windows-приложение для ведения базы по охране труда: организации, таблицы модулей (штатное расписание, сотрудники, инструктажи, медосмотры, СИЗ и др.), контроль сроков, готовность к проверке, генерация DOCX/PDF, импорт XLSX, экспорт XLSX и CSV. Один исполняемый файл, без браузера, Node.js и WebView2.
 
 ### Сборка и запуск
 Требуется Rust (stable) и компоновщик: MSVC Build Tools либо GNU-тулчейн (`stable-x86_64-pc-windows-gnu` + MinGW-w64).
@@ -32,7 +32,7 @@ cargo run --release   # запуск GUI
 - **Готовность к проверке**: оценка заполненности профиля организации и базовых модулей.
 - **Организации**: список, создание, переключение активной, удаление (кроме единственной). Данные организаций изолированы.
 - **Модули**: универсальная таблица с поиском, добавлением, редактированием и удалением записей; импорт XLSX (первый лист, сопоставление по заголовкам), экспорт XLSX и CSV (UTF-8 BOM, разделитель `;`).
-- **Шаблоны и документы**: генерация сводки по организации в DOCX и PDF, просмотр каталога шаблонов, открытие папки данных.
+- **Шаблоны и документы**: генерация сводки по организации в DOCX и PDF, счётчик шаблонов в каталоге, открытие папки данных.
 - **Профиль организации**: редактирование реквизитов (названия, ИНН, КПП, ОГРН, ОКПО, ОКВЭД, адрес, контакты, руководитель, банк).
 
 ### Ограничения текущей версии (честно)
@@ -72,7 +72,7 @@ A prebuilt Windows x64 archive (`ot-baza-windows-x64.zip`) is attached to GitHub
 - **Inspection readiness**: completeness check of the organization profile and base modules.
 - **Organizations**: list, create, switch active, delete (except the last one); organization data is isolated.
 - **Modules**: generic table with search, add/edit/delete rows; XLSX import (first sheet, header matching), XLSX and CSV export (UTF-8 BOM, `;` separator).
-- **Templates & documents**: organization summary generation to DOCX and PDF, template catalog preview, open data folder.
+- **Templates & documents**: organization summary generation to DOCX and PDF, template catalog count, open data folder.
 - **Organization profile**: edit company details (names, INN, KPP, OGRN, OKPO, OKVED, address, contacts, director, bank).
 
 ### Known limitations

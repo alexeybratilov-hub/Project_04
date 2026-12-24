@@ -66,7 +66,7 @@ names.
 | uuid | MIT OR Apache-2.0 | генерация идентификаторов |
 | rfd | MIT | системные диалоги выбора файлов |
 | zip (2.6.1) | MIT | упаковка DOCX (OOXML) |
-| quick-xml | MIT OR Apache-2.0 | зарезервирован для разбора OOXML |
+| quick-xml | MIT | зарезервирован для разбора OOXML |
 | calamine (0.30) | MIT | чтение XLSX при импорте |
 | rust_xlsxwriter | MIT OR Apache-2.0 | запись XLSX при экспорте |
 | printpdf | MIT | генерация PDF |
