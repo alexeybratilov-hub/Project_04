@@ -122,3 +122,9 @@ educed)*
   - **Декомпозиция крупных модулей без изменения публичного API**: `deadlineService.ts` → `src/services/deadline/*`, `DataGrid.tsx` → `src/components/datagrid/*`, `App.tsx` → `src/hooks/{usePersistenceEngine, useGeneratedDocsActions, useObligationActions}.ts` + `src/components/app/{RecoveryBanner, AppConfirmDialogs}.tsx`.
   - **Сборка и проверки**: пересобран однофайловый `public/app.html` (`build_native_windows.py --skip-native`), добавлен `RecoveryBanner.test.ts`; итог — `tsc --noEmit` 0 ошибок, `vite build` OK, `npx vitest run --pool=threads` — **341/341 тест (35 файлов)**.
 
+- **Этап 16. Нативная Rust-версия (v2.0.0)** *(выполнено 2026-12-24)*
+  - Новый проект `rust/` (egui/eframe): модель каталога и БД, Store с атомарной записью и бэкапами, сроки/обязательства по датам, готовность, CRUD таблиц модулей, импорт XLSX, экспорт XLSX/CSV, генерация DOCX/PDF-сводки, профиль организации, GUI-навигация.
+  - Проверки: `cargo test` — 3 passed; `cargo check`, `cargo build --release` — успешно; `cargo build` (debug) — успешно.
+  - Сохранность: тег `v1.4.0` и ветка `backup/pre-rust` на коммите `082942e`; веб-часть `src/` без изменений.
+  - Релиз: GitHub Release `v2.0.0` + `ot-baza-windows-x64.zip`; `v1.4.0` — только исходники (рабочие архивы с ПДн не публикуются).
+  - Следующие шаги (не входит в v2.0.0): подстановка тегов в `.docx`-шаблоны, встроенный кириллический шрифт PDF, редактор шаблонов/тегов, реестр нормативов, журнал аудита, ИИ-студия, импорт CSV, расширенный движок обязательств.

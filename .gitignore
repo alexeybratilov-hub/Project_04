@@ -44,3 +44,8 @@ ot-startup.log
 
 # Нативная сборка
 native/OtBazaNative.exe
+
+# Rust native build
+/rust/target/
+/rust/build.log
+/rust/release-dist/

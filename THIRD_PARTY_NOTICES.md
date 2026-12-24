@@ -55,3 +55,22 @@ names.
 | TypeScript, Vite, Vitest | MIT |
 | Tailwind CSS | MIT |
 | vite-plugin-pwa, Workbox | MIT |
+
+## Нативная Rust-версия (`rust/`)
+
+| Крейт | Лицензия | Использование |
+|---|---|---|
+| eframe / egui (0.31) | MIT OR Apache-2.0 | нативный GUI (окно, виджеты, glow) |
+| serde, serde_json | MIT OR Apache-2.0 | сериализация JSON и структур |
+| chrono | MIT OR Apache-2.0 | даты и время |
+| uuid | MIT OR Apache-2.0 | генерация идентификаторов |
+| rfd | MIT | системные диалоги выбора файлов |
+| zip (2.6.1) | MIT | упаковка DOCX (OOXML) |
+| quick-xml | MIT OR Apache-2.0 | зарезервирован для разбора OOXML |
+| calamine (0.30) | MIT | чтение XLSX при импорте |
+| rust_xlsxwriter | MIT OR Apache-2.0 | запись XLSX при экспорте |
+| printpdf | MIT | генерация PDF |
+| anyhow | MIT OR Apache-2.0 | обработка ошибок |
+| open | MIT | открытие папки данных в проводнике |
+
+Точные версии и транзитивные зависимости — в `rust/Cargo.lock`. Тексты лицензий крейтов доступны в их репозиториях и в каталоге исходников, загруженном Cargo.

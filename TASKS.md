@@ -256,3 +256,16 @@ ative/MainForm.cs | Выполнено (две перезапускаемые с
 | S2-04 | P1 | **Декомпозиция `App.tsx` (3951 → 2540 строк) и новые UI-тесты**: выделены хуки `usePersistenceEngine`, `useGeneratedDocsActions`, `useObligationActions`, компоненты `RecoveryBanner`, `AppConfirmDialogs` + 5 SSR-тестов | `src/App.tsx`, `src/hooks/*`, `src/components/app/*`, `src/components/__tests__/RecoveryBanner.test.ts` | Выполнено + тесты (`5/5`) |
 | S2-05 | P1 | **Пересборка офлайн/PWA-артефактов и синхронизация документации**: `build_native_windows.py --skip-native` (`dist/`, `dist-offline/`, `public/app.html`) и обновление `DECISIONS`/`TASKS`/`ROADMAP`/`PROJECT_CONTEXT`/`HANDOFF`/`README`/`AGENT_HANDOFF_PROMPT` | `public/app.html`, `dist/`, `dist-offline/`, `*.md` | Выполнено (**341 тест / 35 файлов**, `tsc` 0, `vite build` OK) |
 
+### Нативная Rust-версия (2026-12-24, релиз v2.0.0)
+
+| ID | Приоритет | Задача | Файлы | Статус |
+|---|---|---|---|---|
+| RUST-01 | P0 | Каркас Rust-проекта (eframe/egui, зависимости, `modules.json`/`initial_db.json` встроены) | `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/assets/*`, `rust/src/catalog.rs` | Выполнено |
+| RUST-02 | P0 | Модель данных и Store: совместимый JSON, атомарная запись `.tmp`→rename, бэкапы до 30 дней, portable/`%LOCALAPPDATA%` путь | `rust/src/model.rs`, `rust/src/store.rs` | Выполнено |
+| RUST-03 | P1 | Бизнес-логика: даты, расчёт сроков (дни/месяцы/годы), готовность к проверке | `rust/src/dates.rs`, `rust/src/obligations.rs`, `rust/src/readiness.rs` | Выполнено + 3 теста |
+| RUST-04 | P1 | Документы и таблицы: DOCX (простой), PDF (Helvetica/транслит), XLSX импорт/экспорт, CSV экспорт | `rust/src/documents.rs`, `rust/src/pdf_gen.rs`, `rust/src/xlsx_io.rs`, `rust/src/csv_export.rs` | Выполнено (ограничения зафиксированы) |
+| RUST-05 | P1 | GUI: Дашборд, Сроки, Готовность, Организации, таблицы модулей (CRUD/поиск), Шаблоны/документы, Профиль; диалоги редактирования/подтверждения | `rust/src/app.rs` | Выполнено |
+| RUST-06 | P1 | Сборка и проверки: `cargo test` 3 passed, `cargo check`, `cargo build --release`; `.gitignore` для `rust/target/`, `rust/build.log`, `rust/release-dist/` | `rust/Cargo.toml`, `.gitignore` | Выполнено |
+| RUST-07 | P1 | Сохранение предыдущей версии (тег `v1.4.0`, ветка `backup/pre-rust`) и публикация релиза `v2.0.0` с `ot-baza-windows-x64.zip` | git, GitHub Releases | Выполнено |
+| RUST-08 | P2 | Двуязычная документация RU+EN (README, CHANGELOG, release notes, rust/README) и обновление проектных доков | `README.md`, `CHANGELOG.md`, `docs/RELEASES/*`, `rust/README.md`, проектные `*.md` | Выполнено |
+| RUST-09 | P2 | Следующий этап: теги в `.docx`-шаблонах, кириллический шрифт PDF, редактор шаблонов, реестр нормативов, аудит, ИИ-студия, импорт CSV | `rust/src/*` | Запланировано (вне v2.0.0) |
