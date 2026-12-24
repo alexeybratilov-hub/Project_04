@@ -5,6 +5,52 @@ Bilingual: русский раздел, затем English.
 
 ---
 
+## [2.1.0] — 2026-12-24 — Паритет функциональности: документы, обязательства, нормативы, аудит, LLM / Feature parity: documents, obligations, registry, audit, LLM
+
+### Русский
+**Добавлено**
+- **DOCX-шаблоны с тегами:** подстановка в готовые `.docx`-бланки Word (XML документа, колонтитулы, сноски; учёт разрыва тегов между `<w:r>`-прогонами; неизвестные теги без изменений), импорт `.docx`-шаблонов с извлечением тегов и предпросмотром, текстовые шаблоны с синонимами/системными/пользовательскими тегами, шаблоны имён файлов, генерация в `documents/<Категория>/` и реестр `generatedDocs`.
+- **Редактор шаблонов и тегов:** CRUD текстовых и импортированных шаблонов, CRUD пользовательских тегов (`entity.tags`), палитра тегов.
+- **Кириллический PDF:** собственный рендер через `printpdf` с встроенным шрифтом DejaVu Sans (`assets/DejaVuSans.ttf`), без транслитерации.
+- **Движок обязательств:** события работников (приём/перевод/увольнение/несчастный случай), правила из `modules.json`, учёт должности и класса СОУТ, сроки и периодичность, идемпотентные id, закрытие/пропуск/возврат, автоматическое следующее периодическое требование, экран «Обязательства» и генерация документа по требованию.
+- **Нормативная база:** экран требований (18 правил: событие, модуль, срок, основание, поиск) и документов (5 встроенных сниппетов + вложения таблиц: импорт в `data/normatives/`, просмотр, открытие, удаление).
+- **Журнал изменений (аудит):** создание/изменение/удаление строк с «было → стало», импорт, шаблоны/теги, обязательства, документы, профиль; до 1000 записей, поиск, фильтр, очистка.
+- **Импорт CSV:** разделители `;`, `,`, tab; кавычки и многострочные поля; UTF-8 (BOM) и Windows-1251; сопоставление по заголовкам или позиции; отчёт в статусе и аудит.
+- **LLM-студия:** Ollama, LM Studio, vLLM/LocalAI, локальные и внешние OpenAI-совместимые API, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; проверка подключения/список моделей, выбор модели, промпт из записи и нормативов, фоновая генерация, маскирование ПДн для облачных API с восстановлением маркеров, сохранение в DOCX, журнал `llmLogs`.
+- **Дашборд:** счётчики обязательств в работе и просроченных.
+
+**Изменено**
+- Зависимости Rust: добавлены `regex`, `encoding_rs`, `ureq` (json+tls), `base64`; версия пакета `ot-baza` — 2.1.0.
+- Проверки: `cargo test` — **30 passed** (включая headless UI-smoke всех экранов и подвкладок); `cargo build --release` — успешно.
+- Документация RU+EN: `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.1.0.md`, проектные документы.
+
+**Ограничения**
+- Встроенные данные — из `modules.json` (7 модулей, 7 шаблонов, 18 правил) и 5 текстовых сниппетов нормативных документов; оригинальные файлы нормативов и дополнительные шаблоны пользователь добавляет сам.
+- Генерация DOCX из простого текста — абзацы без сложной вёрстки; PDF — простой линейный макет. LLM-вызовы требуют доступного сервера/сети/ключа (автотесты — на mock-HTTP).
+
+### English
+**Added**
+- **DOCX templates with tags:** substitution in ready Word `.docx` forms (document XML, headers/footers, footnotes; handles tags split across `<w:r>` runs; unknown tags untouched), `.docx` template import with tag detection and preview, text templates with aliases/system/custom tags, file naming patterns, generation into `documents/<Category>/` and the `generatedDocs` registry.
+- **Templates & tags editor:** CRUD for text and imported templates, custom tags CRUD (`entity.tags`), tag palette.
+- **Cyrillic PDF:** new renderer via `printpdf` with embedded DejaVu Sans (`assets/DejaVuSans.ttf`), no transliteration.
+- **Obligations engine:** employee events (hire/transfer/dismissal/accident), rules from `modules.json`, position and SOUT class resolution, due dates and periodicity, idempotent ids, complete/skip/reopen, automatic next periodic task, Obligations screen and document generation by requirement.
+- **Normative registry:** requirements screen (18 rules: event, module, term, legal basis, search) and documents screen (5 built-in snippets + per-tab attachments: import into `data/normatives/`, view, open, delete).
+- **Audit log:** row create/update/delete with old → new field values, imports, templates/tags, obligations, documents, profile changes; up to 1000 entries, search, filter, clear.
+- **CSV import:** `;`, `,`, tab delimiters; quotes and multi-line fields; UTF-8 (BOM) and Windows-1251; header or positional mapping; summary in the status bar and audit entry.
+- **LLM studio:** Ollama, LM Studio, vLLM/LocalAI, local and external OpenAI-compatible APIs, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; connection test/model list, model selection, prompt from the row and normative docs, background generation, PII masking for cloud APIs with marker rehydration, save to DOCX, `llmLogs` history.
+- **Dashboard:** pending and overdue obligation counters.
+
+**Changed**
+- Rust dependencies: added `regex`, `encoding_rs`, `ureq` (json+tls), `base64`; `ot-baza` package version is 2.1.0.
+- Verification: `cargo test` — **30 passed** (including a headless UI smoke over all screens and sub-tabs); `cargo build --release` — OK.
+- RU+EN documentation: `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.1.0.md`, project docs.
+
+**Limitations**
+- Built-in data comes from `modules.json` (7 modules, 7 templates, 18 rules) and 5 text snippets of normative documents; original normative files and extra templates are user-provided.
+- DOCX from plain text produces paragraphs without complex layout; PDF is a simple linear layout. Live LLM calls require a reachable server/network/key (automated tests use mock HTTP).
+
+---
+
 ## [2.0.0] — 2026-12-24 — Нативная Rust-версия / Native Rust rewrite
 
 ### Русский

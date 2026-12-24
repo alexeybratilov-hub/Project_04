@@ -1,13 +1,24 @@
 mod app;
+mod audit;
+mod csv_import;
+mod llm;
+mod obligations_engine;
 mod catalog;
 mod csv_export;
 mod dates;
+mod docx;
 mod documents;
 mod model;
 mod obligations;
 mod pdf_gen;
 mod readiness;
 mod store;
+mod tags;
+mod ui_audit;
+mod ui_llm;
+mod ui_normatives;
+mod ui_obligations;
+mod ui_templates;
 mod xlsx_io;
 
 use eframe::egui;

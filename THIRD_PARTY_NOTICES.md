@@ -74,3 +74,18 @@ names.
 | open | MIT | открытие папки данных в проводнике |
 
 Точные версии и транзитивные зависимости — в `rust/Cargo.lock`. Тексты лицензий крейтов доступны в их репозиториях и в каталоге исходников, загруженном Cargo.
+
+### Дополнение v2.1.0 (`rust/`)
+
+| Крейт | Лицензия | Использование |
+|---|---|---|
+| regex | MIT OR Apache-2.0 | поиск тегов и разбор XML/текста |
+| encoding_rs | (Apache-2.0 OR MIT) AND BSD-3-Clause | декодирование Windows-1251 при импорте CSV |
+| ureq (json, tls) | MIT OR Apache-2.0 | HTTP-клиент LLM-студии |
+| rustls / rustls-pki-types / rustls-webpki | Apache-2.0 OR ISC OR MIT / MIT OR Apache-2.0 / ISC | TLS для HTTPS-провайдеров LLM (транзитивно через ureq) |
+| ring | Apache-2.0 AND ISC | криптография TLS (транзитивно) |
+| webpki-roots | CDLA-Permissive-2.0 | корневые сертификаты TLS (транзитивно) |
+| flate2, miniz_oxide | MIT OR Apache-2.0 / MIT OR Zlib OR Apache-2.0 | сжатие (транзитивно) |
+| idna, url, percent-encoding | MIT OR Apache-2.0 | разбор URL (транзитивно) |
+
+Шрифт DejaVu Sans Regular (`rust/assets/DejaVuSans.ttf`) — тот же, что уже используется веб-версией (Bitstream Vera Fonts License + Public Domain, см. выше). Точный набор версий и транзитивных крейтов — `rust/Cargo.lock`.

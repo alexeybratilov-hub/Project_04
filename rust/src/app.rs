@@ -10,30 +10,39 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Screen {
+pub(crate) enum Screen {
     Dashboard,
     Deadlines,
+    Obligations,
     Readiness,
     Organizations,
     Module(String), // module id
     Templates,
     GeneratedDocs,
+    Normatives,
+    AuditLog,
+    LlmStudio,
     Settings,
 }
 
 pub struct OtApp {
-    store: Store,
-    screen: Screen,
-    status: String,
-    search: String,
-    selected_row: Option<usize>,
-    edit_row: Option<Obj>,
-    edit_row_is_new: bool,
-    edit_tab_id: String,
-    show_org_form: bool,
-    org_form: OrgForm,
-    confirm_delete: Option<(String, String)>, // (tab_id, row_id)
-    import_status: String,
+    pub(crate) store: Store,
+    pub(crate) screen: Screen,
+    pub(crate) status: String,
+    pub(crate) search: String,
+    pub(crate) selected_row: Option<usize>,
+    pub(crate) edit_row: Option<Obj>,
+    pub(crate) edit_row_is_new: bool,
+    pub(crate) edit_tab_id: String,
+    pub(crate) show_org_form: bool,
+    pub(crate) org_form: OrgForm,
+    pub(crate) confirm_delete: Option<(String, String)>, // (tab_id, row_id)
+    pub(crate) import_status: String,
+    pub(crate) obl_ui: crate::ui_obligations::ObligationsUi,
+    pub(crate) tpl_ui: crate::ui_templates::TemplatesUi,
+    pub(crate) norm_ui: crate::ui_normatives::NormativesUi,
+    pub(crate) audit_ui: crate::ui_audit::AuditUi,
+    pub(crate) llm_ui: crate::ui_llm::LlmUi,
 }
 
 #[derive(Default, Clone)]
@@ -52,19 +61,21 @@ impl OtApp {
         let catalog = Catalog::load_embedded();
         let store = match Store::open(catalog.clone()) {
             Ok(s) => s,
-            Err(e) => {
-                // fallback: try current dir
+            Err(_e) => {
                 let fallback = Store::open_at(catalog.clone(), std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
                 match fallback {
                     Ok(s) => s,
                     Err(_) => {
-                        // last resort: in-memory-ish by using temp dir
                         let tmp = std::env::temp_dir().join("ot-baza");
                         Store::open_at(catalog, tmp).expect("store")
                     }
                 }
             }
         };
+        Self::from_store(store)
+    }
+
+    pub(crate) fn from_store(store: Store) -> Self {
         Self {
             store,
             screen: Screen::Dashboard,
@@ -78,12 +89,17 @@ impl OtApp {
             org_form: OrgForm::default(),
             confirm_delete: None,
             import_status: String::new(),
+            obl_ui: Default::default(),
+            tpl_ui: Default::default(),
+            norm_ui: Default::default(),
+            audit_ui: Default::default(),
+            llm_ui: Default::default(),
         }
     }
 
-    fn active_entity(&self) -> Option<Obj> { self.store.active_entity() }
+    pub(crate) fn active_entity(&self) -> Option<Obj> { self.store.active_entity() }
 
-    fn active_profile(&self) -> Obj {
+    pub(crate) fn active_profile(&self) -> Obj {
         self.active_entity().and_then(|e| e.get("profile").cloned()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
     }
 
@@ -96,9 +112,9 @@ impl OtApp {
         "Организация не выбрана".into()
     }
 
-    fn set_status(&mut self, msg: impl Into<String>) { self.status = msg.into(); }
+    pub(crate) fn set_status(&mut self, msg: impl Into<String>) { self.status = msg.into(); }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         match self.store.save() {
             Ok(_) => self.set_status("Сохранено"),
             Err(e) => self.set_status(format!("Ошибка сохранения: {}", e)),
@@ -122,7 +138,7 @@ impl OtApp {
         self.current_tab().and_then(|t| t.get("id").and_then(|v| v.as_str().map(|s| s.to_string())))
     }
 
-    fn module_title(&self, module_id: &str) -> String {
+    pub(crate) fn module_title(&self, module_id: &str) -> String {
         self.store.catalog.module(module_id).map(|m| m.title.clone()).unwrap_or_else(|| module_id.to_string())
     }
 
@@ -156,21 +172,35 @@ impl OtApp {
             _ => return,
         };
         let res = self.store.update_active_entity(|ent| {
-            let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
-            let tabs = match tabs { Some(t) => t, None => return };
-            for t in tabs.iter_mut() {
-                let to = match t.as_object_mut() { Some(x) => x, None => continue };
-                if model::s(to.get("id")) != tab_id { continue; }
-                let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
-                if is_new {
-                    rows.push(Value::Object(row.clone()));
-                } else {
-                    let rid = model::s(row.get("id"));
-                    if let Some(pos) = rows.iter().position(|r| model::s(r.get("id")) == rid) {
-                        rows[pos] = Value::Object(row.clone());
+            let mut info: Option<(String, String, String, Vec<crate::audit::AuditChange>)> = None;
+            {
+                let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
+                if let Some(tabs) = tabs {
+                    for t in tabs.iter_mut() {
+                        let to = match t.as_object_mut() { Some(x) => x, None => continue };
+                        if model::s(to.get("id")) != tab_id { continue; }
+                        let tab_name = model::s(to.get("name"));
+                        let cols = model::columns(to);
+                        let row_name = model::display_name(&row, &cols);
+                        let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
+                        if is_new {
+                            rows.push(Value::Object(row.clone()));
+                            info = Some((tab_name, row_name, "Добавлена запись".into(), vec![]));
+                        } else {
+                            let rid = model::s(row.get("id"));
+                            if let Some(pos) = rows.iter().position(|r| model::s(r.get("id")) == rid) {
+                                let old = rows[pos].as_object().cloned();
+                                let changes = crate::audit::diff_row(old.as_ref(), &row, &cols);
+                                rows[pos] = Value::Object(row.clone());
+                                info = Some((tab_name, row_name, "Изменена запись".into(), changes));
+                            }
+                        }
+                        break;
                     }
                 }
-                break;
+            }
+            if let Some((tab_name, row_name, summary, changes)) = info {
+                crate::audit::append_audit(ent, if is_new { "create" } else { "update" }, &tab_id, &tab_name, &model::s(row.get("id")), &row_name, &summary, changes);
             }
         });
         match res {
@@ -183,14 +213,34 @@ impl OtApp {
         let tid = tab_id.to_string();
         let rid = row_id.to_string();
         let res = self.store.update_active_entity(|ent| {
-            let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
-            let tabs = match tabs { Some(t) => t, None => return };
-            for t in tabs.iter_mut() {
-                let to = match t.as_object_mut() { Some(x) => x, None => continue };
-                if model::s(to.get("id")) != tid { continue; }
-                let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
-                rows.retain(|r| model::s(r.get("id")) != rid);
-                break;
+            let mut info: Option<(String, String, Option<Obj>, Vec<crate::audit::AuditChange>)> = None;
+            {
+                let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
+                if let Some(tabs) = tabs {
+                    for t in tabs.iter_mut() {
+                        let to = match t.as_object_mut() { Some(x) => x, None => continue };
+                        if model::s(to.get("id")) != tid { continue; }
+                        let tab_name = model::s(to.get("name"));
+                        let cols = model::columns(to);
+                        let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
+                        let old = rows.iter().position(|r| model::s(r.get("id")) == rid).and_then(|pos| rows[pos].as_object().cloned());
+                        let row_name = old.as_ref().map(|o| model::display_name(o, &cols)).unwrap_or_else(|| rid.clone());
+                        let changes: Vec<crate::audit::AuditChange> = old.as_ref().map(|o| cols.iter().filter_map(|c| {
+                            let id = model::s(c.get("id"));
+                            let val = model::s(o.get(&id));
+                            if val.is_empty() { None } else {
+                                let field = { let n = model::s(c.get("name")); if n.is_empty() { id.clone() } else { n } };
+                                Some(crate::audit::AuditChange::new(field, val, ""))
+                            }
+                        }).collect()).unwrap_or_default();
+                        rows.retain(|r| model::s(r.get("id")) != rid);
+                        info = Some((tab_name, row_name, old, changes));
+                        break;
+                    }
+                }
+            }
+            if let Some((tab_name, row_name, _old, changes)) = info {
+                crate::audit::append_audit(ent, "delete", &tid, &tab_name, &rid, &row_name, "Удалена запись", changes);
             }
         });
         match res { Ok(_) => self.set_status("Запись удалена"), Err(e) => self.set_status(format!("Ошибка: {}", e)) }
@@ -232,25 +282,67 @@ impl OtApp {
             Ok(new_rows) => {
                 let n = new_rows.len();
                 let res = self.store.update_active_entity(|ent| {
-                    let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
-                    let tabs = match tabs { Some(t) => t, None => return };
-                    for t in tabs.iter_mut() {
-                        let to = match t.as_object_mut() { Some(x) => x, None => continue };
-                        if model::s(to.get("id")) != tab_id { continue; }
-                        let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
-                        for r in &new_rows { rows.push(r.clone()); }
-                        break;
+                    let mut tab_name = String::new();
+                    {
+                        let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
+                        if let Some(tabs) = tabs {
+                            for t in tabs.iter_mut() {
+                                let to = match t.as_object_mut() { Some(x) => x, None => continue };
+                                if model::s(to.get("id")) != tab_id { continue; }
+                                tab_name = model::s(to.get("name"));
+                                let rows = to.entry("rows".to_string()).or_insert_with(|| Value::Array(vec![])).as_array_mut().unwrap();
+                                for r in &new_rows { rows.push(r.clone()); }
+                                break;
+                            }
+                        }
                     }
+                    crate::audit::append_audit(ent, "import", &tab_id, &tab_name, "", "", &format!("Импорт XLSX: добавлено строк — {}", n), vec![]);
                 });
                 match res { Ok(_) => self.set_status(format!("Импортировано строк: {}", n)), Err(e) => self.set_status(format!("Ошибка: {}", e)) }
             }
             Err(e) => self.set_status(format!("Ошибка импорта: {}", e)),
         }
     }
-}
 
-impl eframe::App for OtApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn import_csv(&mut self) {
+        let tab = match self.current_tab() { Some(t) => t, None => { self.set_status("Нет активной таблицы"); return; } };
+        let tab_id = model::s(tab.get("id"));
+        let cols = model::columns(&tab);
+        let dialog = rfd::FileDialog::new().add_filter("CSV / TXT", &["csv", "txt"]);
+        let path = match dialog.pick_file() { Some(p) => p, None => return };
+        let bytes = match std::fs::read(&path) { Ok(b) => b, Err(e) => { self.set_status(format!("Ошибка чтения CSV: {}", e)); return; } };
+        match crate::csv_import::import_rows_from_csv(&bytes, &cols) {
+            Ok(rep) => {
+                let n = rep.rows.len();
+                let rows = rep.rows.clone();
+                let summary = format!("Импорт CSV: добавлено строк — {} (разделитель '{}', {})", n, if rep.delimiter == '\t' { "tab".to_string() } else { rep.delimiter.to_string() }, rep.encoding);
+                let res = self.store.update_active_entity(|ent| {
+                    let mut tab_name = String::new();
+                    {
+                        let tabs = ent.get_mut("tabs").and_then(|v| v.as_array_mut());
+                        if let Some(tabs) = tabs {
+                            for t in tabs.iter_mut() {
+                                let to = match t.as_object_mut() { Some(x) => x, None => continue };
+                                if model::s(to.get("id")) != tab_id { continue; }
+                                tab_name = model::s(to.get("name"));
+                                crate::csv_import::merge_rows_into_tab(to, &rows);
+                                break;
+                            }
+                        }
+                    }
+                    crate::audit::append_audit(ent, "import", &tab_id, &tab_name, "", "", &summary, vec![]);
+                });
+                match res {
+                    Ok(_) => self.set_status(format!("{}; сопоставлено колонок: {}", summary, rep.header_matched)),
+                    Err(e) => self.set_status(format!("Ошибка сохранения импорта: {}", e)),
+                }
+            }
+            Err(e) => self.set_status(format!("Ошибка импорта CSV: {}", e)),
+        }
+    }
+}
+impl OtApp {
+    pub(crate) fn ui_root(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("ОТ-База");
@@ -296,11 +388,15 @@ impl eframe::App for OtApp {
             ui.heading("Разделы");
             ui.separator();
             if ui.selectable_label(self.screen == Screen::Dashboard, "🏠 Главная").clicked() { self.screen = Screen::Dashboard; }
-            if ui.selectable_label(self.screen == Screen::Deadlines, "⏱ Сроки и обязательства").clicked() { self.screen = Screen::Deadlines; }
+            if ui.selectable_label(self.screen == Screen::Deadlines, "⏱ Контроль сроков").clicked() { self.screen = Screen::Deadlines; }
+            if ui.selectable_label(self.screen == Screen::Obligations, "📋 Обязательства").clicked() { self.screen = Screen::Obligations; }
             if ui.selectable_label(self.screen == Screen::Readiness, "✅ Готовность к проверке").clicked() { self.screen = Screen::Readiness; }
+            if ui.selectable_label(self.screen == Screen::Normatives, "📚 Нормативная база").clicked() { self.screen = Screen::Normatives; }
             if ui.selectable_label(self.screen == Screen::Organizations, "🏢 Организации").clicked() { self.screen = Screen::Organizations; }
             if ui.selectable_label(self.screen == Screen::Templates, "📄 Шаблоны").clicked() { self.screen = Screen::Templates; }
             if ui.selectable_label(self.screen == Screen::GeneratedDocs, "📁 Документы").clicked() { self.screen = Screen::GeneratedDocs; }
+            if ui.selectable_label(self.screen == Screen::AuditLog, "🕘 Журнал изменений").clicked() { self.screen = Screen::AuditLog; }
+            if ui.selectable_label(self.screen == Screen::LlmStudio, "🤖 LLM-студия").clicked() { self.screen = Screen::LlmStudio; }
             if ui.selectable_label(self.screen == Screen::Settings, "⚙ Профиль / настройки").clicked() { self.screen = Screen::Settings; }
             ui.separator();
             ui.label("Модули");
@@ -322,17 +418,27 @@ impl eframe::App for OtApp {
             match self.screen.clone() {
                 Screen::Dashboard => self.ui_dashboard(ui),
                 Screen::Deadlines => self.ui_deadlines(ui),
+                Screen::Obligations => self.ui_obligations(ui),
                 Screen::Readiness => self.ui_readiness(ui),
                 Screen::Organizations => self.ui_organizations(ui),
                 Screen::Module(module_id) => self.ui_module(ui, &module_id),
-                Screen::Templates => self.ui_templates(ui),
-                Screen::GeneratedDocs => self.ui_generated_docs(ui),
+                Screen::Templates => self.ui_templates_full(ui),
+                Screen::GeneratedDocs => self.ui_generated_docs_full(ui),
+                Screen::Normatives => self.ui_normatives(ui),
+                Screen::AuditLog => self.ui_audit(ui),
+                Screen::LlmStudio => self.ui_llm_studio(ui),
                 Screen::Settings => self.ui_settings(ui),
             }
         });
 
         self.ui_edit_row_window(ctx);
         self.ui_confirm_delete(ctx);
+    }
+}
+
+impl eframe::App for OtApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ui_root(ctx);
     }
 }
 
@@ -354,6 +460,11 @@ impl OtApp {
             let soon = deadlines.iter().filter(|d| d.status == "soon").count();
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Просрочено"); ui.colored_label(egui::Color32::RED, format!("{}", overdue)); }); });
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Скоро срок"); ui.colored_label(egui::Color32::from_rgb(200,120,0), format!("{}", soon)); }); });
+            let obs = model::arr(ent.get("employeeObligations"));
+            let pending_count = obs.iter().filter(|o| model::s(o.get("status")) == "pending").count();
+            let overdue_obs = obs.iter().filter(|o| { let oo = model::obj(Some(o)); model::s(oo.get("status")) == "pending" && crate::obligations_engine::days_left(&oo, dates::today()) < 0 }).count();
+            ui.group(|ui| { ui.vertical(|ui| { ui.label("Обязательств в работе"); ui.heading(format!("{}", pending_count)); }); });
+            ui.group(|ui| { ui.vertical(|ui| { ui.label("Просрочено обязательств"); if overdue_obs > 0 { ui.colored_label(egui::Color32::RED, format!("{}", overdue_obs)); } else { ui.heading("0"); } }); });
         });
 
         ui.add_space(10.0);
@@ -457,6 +568,7 @@ impl OtApp {
         ui.horizontal(|ui| {
             if ui.button("＋ Добавить").clicked() { self.open_add_row(); }
             if ui.button("Импорт XLSX").clicked() { self.import_xlsx(); }
+            if ui.button("Импорт CSV").clicked() { self.import_csv(); }
             if ui.button("Экспорт XLSX").clicked() { self.export_current_xlsx(); }
             if ui.button("Экспорт CSV").clicked() { self.export_current_csv(); }
             ui.separator();
@@ -609,7 +721,7 @@ impl OtApp {
             changed |= edit_profile_field(ui, "Руководитель", &mut profile, "directorFio");
             changed |= edit_profile_field(ui, "Банк", &mut profile, "bankDetails");
         });
-        if changed { let p = profile.clone(); let _ = self.store.update_active_entity(|ent| { ent.insert("profile".into(), Value::Object(p)); }); }
+        if changed { let p = profile.clone(); let _ = self.store.update_active_entity(|ent| { ent.insert("profile".into(), Value::Object(p)); crate::audit::append_audit(ent, "update", "", "", "", "", "Изменён профиль организации", vec![]); }); }
         ui.separator();
         ui.label("ОТ-База (Rust/egui) — автономная база по охране труда.");
         ui.label(format!("Файл базы: {}", self.store.db_path.display()));
@@ -728,5 +840,65 @@ impl OtApp {
         if let Some(id) = delete_id {
             match self.store.delete_entity(&id) { Ok(_) => self.set_status("Организация удалена"), Err(e) => self.set_status(format!("Ошибка: {}", e)) }
         }
+    }
+}
+
+#[cfg(test)]
+mod ui_smoke_tests {
+    use super::*;
+
+    #[test]
+    fn renders_all_screens_without_panic() {
+        let dir = std::env::temp_dir().join(format!("ot_baza_ui_smoke_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let catalog = Catalog::load_embedded();
+        let store = Store::open_at(catalog, dir.clone()).unwrap();
+        let mut app = OtApp::from_store(store);
+        // seed obligations to exercise the obligations screen data paths
+        {
+            let cat = app.store.catalog.clone();
+            let _ = app.store.update_active_entity(|ent| {
+                if let Some(tab) = crate::obligations_engine::find_tab_by_module(ent, "employees") {
+                    let id = model::arr(tab.get("rows")).first().and_then(|r| r.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    if !id.is_empty() { let _ = crate::obligations_engine::register_event(ent, &cat, &id, "hire", dates::today()); }
+                }
+            });
+            app.tpl_ui.form = crate::ui_templates::TemplateForm {
+                id: "tpl_hire_order".into(), is_new: false, name: "Приказ о приёме на работу".into(), category: "Приказы".into(),
+                tab_id: "tab_employees".into(), naming_pattern: String::new(), content: "Организация: {Организация}\n{ФИО}".into(),
+                template_type: "text".into(), storage_file: String::new(), detected_tags: vec![], preview: String::new(), built_in_id: "tpl_hire_order".into(),
+            };
+            app.tpl_ui.form_visible = true;
+            app.llm_ui.last_output = "Готовый текст документа".into();
+            app.llm_ui.last_model = "Тест: модель".into();
+            app.llm_ui.last_doc_type = "Инструкция".into();
+        }
+        let screens = [
+            Screen::Dashboard, Screen::Deadlines, Screen::Obligations, Screen::Readiness, Screen::Organizations,
+            Screen::Module("staffing".into()), Screen::Templates, Screen::GeneratedDocs, Screen::Normatives,
+            Screen::AuditLog, Screen::LlmStudio, Screen::Settings,
+        ];
+        let ctx = egui::Context::default();
+        for scr in screens {
+            app.screen = scr.clone();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
+        }
+        // sub-tabs of templates and llm
+        app.screen = Screen::Templates;
+        for sub in ["tags", "docs", "templates"] {
+            app.tpl_ui.sub = sub.into();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
+        }
+        app.screen = Screen::LlmStudio;
+        for sub in ["settings", "history", "generate"] {
+            app.llm_ui.sub = sub.into();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
+        }
+        app.screen = Screen::Normatives;
+        for sub in ["docs", "rules"] {
+            app.norm_ui.sub = sub.into();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

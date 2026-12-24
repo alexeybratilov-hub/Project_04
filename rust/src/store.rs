@@ -25,6 +25,9 @@ impl Store {
         let data_dir = data_root.join("data");
         let backups = data_dir.join("backups");
         fs::create_dir_all(&backups).context("create data/backups")?;
+        for sub in ["documents", "templates", "normatives"] {
+            let _ = fs::create_dir_all(data_root.join(sub));
+        }
         let db_path = data_dir.join("ot_database.json");
         if !db_path.exists() {
             let initial = include_str!("../assets/initial_db.json");

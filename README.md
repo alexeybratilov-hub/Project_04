@@ -53,25 +53,25 @@ python build_native_windows.py
 
 `public/app.html` — одностраничный офлайн-вариант (весь код, стили и шрифты внутри одного файла). Открывается двойным щелчком из `file://`.
 
-## Нативная Rust-версия (v2.0.0)
+## Нативная Rust-версия (v2.1.0)
 
-Нативный десктоп переписан на **Rust** (`rust/`, GUI `eframe/egui`, пакет `ot-baza` 2.0.0): один исполняемый файл `ot-baza.exe` без браузера, Node.js и WebView2. Прежняя версия сохранена: тег `v1.4.0`, ветка `backup/pre-rust`; веб-часть `src/` не изменялась.
+Нативный десктоп переписан на **Rust** (`rust/`, GUI `eframe/egui`, пакет `ot-baza` 2.1.0): один исполняемый файл `ot-baza.exe` без браузера, Node.js и WebView2. Функциональность прежней нативной и веб-версии по ключевым возможностям. Прежние версии сохранены: тег `v1.4.0` + ветка `backup/pre-rust`, релиз `v2.0.0`; веб-часть `src/` не изменялась.
 
 ```bash
 cd rust
-cargo test             # 3 юнит-теста (даты, расчёт сроков)
+cargo test             # 30 тестов (даты, DOCX, PDF, CSV, обязательства, аудит, LLM, UI-smoke)
 cargo build --release  # target/release/ot-baza.exe
 cargo run --release
 ```
 
-Требуется stable Rust и компоновщик: MSVC Build Tools либо GNU-трейд (`stable-x86_64-pc-windows-gnu` + MinGW-w64). Готовый архив `ot-baza-windows-x64.zip` приложен к GitHub Release `v2.0.0`.
+Требуется stable Rust и компоновщик: GNU-трейд (`stable-x86_64-pc-windows-gnu` + MinGW-w64; использован для релиза) либо MSVC Build Tools. Готовый архив `ot-baza-windows-x64.zip` приложен к GitHub Release `v2.1.0`.
 
-- **Данные:** `data/ot_database.json` рядом с EXE (запасной путь `%LOCALAPPDATA%\OT-Baza\data\ot_database.json`), атомарная запись `.tmp` → переименование, ежедневные бэкапы `data/backups/ot_database_ГГГГ-ММ-ДД.json` (до 30). Формат совместим с веб-версией.
-- **Экраны:** Дашборд, Сроки и обязательства, Готовность к проверке, Организации, универсальные таблицы модулей (поиск, добавить/изменить/удалить), Шаблоны и документы (сводка DOCX/PDF), Профиль организации.
-- **Импорт/экспорт:** импорт XLSX (первый лист, по заголовкам), экспорт XLSX и CSV (UTF-8 BOM, `;`).
-- **Ограничения:** паритет основных экранов/операций, а не полный паритет WinForms; DOCX — простой документ без тегов в готовых `.docx`-шаблонах; PDF — Helvetica с транслитерацией кириллицы; нет LLM-студии, редактора шаблонов, реестра нормативов, журнала аудита и импорта CSV. Подробно — [`rust/README.md`](rust/README.md).
+- **Данные:** `data/ot_database.json` рядом с EXE (запасной путь `%LOCALAPPDATA%\OT-Baza\data\ot_database.json`), атомарная запись `.tmp` → переименование, ежедневные бэкапы `data/backups/ot_database_ГГГГ-ММ-ДД.json` (до 30 копий). Документы — `documents/<Категория>/`, шаблоны — `templates/`, нормативы — `normatives/`. Формат совместим с веб-версией.
+- **Экраны:** Дашборд (счётчики, сроки, обязательства), Контроль сроков, Обязательства (события приём/перевод/увольнение/несчастный случай → правила каталога, периодичность, класс СОУТ, генерация документов), Готовность к проверке, Нормативная база (требования + документы), Организации, универсальные таблицы модулей, Шаблоны и документы (редактор шаблонов/тегов, импорт `.docx`-бланков с подстановкой тегов в XML, генерация DOCX в реестр), Журнал изменений (аудит), LLM-студия (Ollama, OpenAI-совместимые API, Anthropic, Gemini; маскирование ПДн, история), Профиль организации.
+- **Документы и таблицы:** DOCX по текстовым шаблонам с тегами и по готовым `.docx`-бланкам Word (включая теги, разорванные на прогоны); PDF со встроенным DejaVu Sans (кириллица без транслитерации); импорт XLSX и CSV (`;`, `,`, tab; UTF-8/Windows-1251; по заголовкам или позиции); экспорт XLSX и CSV (UTF-8 BOM, `;`).
+- **Ограничения:** встроенные данные — 7 модулей, 7 текстовых шаблонов, 18 правил обязательств, 5 текстовых фрагментов нормативных документов (оригинальные файлы и доп. шаблоны добавляет пользователь); DOCX из простого текста — абзацы без сложной вёрстки; PDF — простой линейный макет; реальные LLM-запросы требуют сервер/сеть/ключ. Подробно — [`rust/README.md`](rust/README.md).
 
-Полная документация релиза: [`CHANGELOG.md`](CHANGELOG.md), [`docs/RELEASES/v2.0.0.md`](docs/RELEASES/v2.0.0.md).
+Полная документация релиза: [`CHANGELOG.md`](CHANGELOG.md), [`docs/RELEASES/v2.1.0.md`](docs/RELEASES/v2.1.0.md), [`docs/RELEASES/v2.0.0.md`](docs/RELEASES/v2.0.0.md).
 
 ## Структура
 
@@ -102,7 +102,7 @@ docs/                     — исследовательские артефак�
 ## Документация
 
 - [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — архитектура, карта модулей, модель данных, команды.
-- [`CHANGELOG.md`](CHANGELOG.md) — история версий (RU/EN).
+- [`CHANGELOG.md`](CHANGELOG.md) — история версий (RU/EN), актуальная — v2.1.0.
 - [`docs/RELEASES/v2.0.0.md`](docs/RELEASES/v2.0.0.md), [`docs/RELEASES/v1.4.0.md`](docs/RELEASES/v1.4.0.md) — заметки к релизам (RU/EN).
 - [`rust/README.md`](rust/README.md) — нативная Rust-версия: сборка, данные, экраны, ограничения (RU/EN).
 - [`DECISIONS.md`](DECISIONS.md) — зафиксированные архитектурные решения и их причины.
@@ -379,11 +379,12 @@ powershell -ExecutionPolicy Bypass -File .\build_web_exe.ps1
 
 ## English summary
 
-**ОТ-База (OT-Baza)** is a Windows desktop app for occupational safety record keeping: organizations, module tables (staffing, employees, briefings, medical checks, PPE, etc.), deadline control, inspection readiness, and DOCX/PDF/XLSX/CSV export. The original web client (React/TypeScript/Vite) remains in `src/`.
+**ОТ-База (OT-Baza)** is a Windows desktop app for occupational safety record keeping: organizations, module tables (staffing, employees, briefings, medical checks, PPE, etc.), deadline control, employee obligations, inspection readiness, templates and tags, normative registry, audit log, and DOCX/PDF/XLSX/CSV export. The original web client (React/TypeScript/Vite) remains in `src/`.
 
-- **Native version v2.0.0 (`rust/`):** Rust + `eframe/egui`, one `ot-baza.exe`, no browser/Node/WebView2. Data in `data/ot_database.json` next to the EXE (fallback `%LOCALAPPDATA%\OT-Baza`), atomic `.tmp` → rename writes, daily backups (up to 30).
-- **Build:** `cd rust && cargo test && cargo build --release` (stable Rust + MSVC Build Tools or GNU toolchain with MinGW-w64).
-- **Screens:** Dashboard, Deadlines & obligations, Inspection readiness, Organizations, generic module tables (search/add/edit/delete), Templates & documents (DOCX/PDF summary), Organization profile. XLSX import and XLSX/CSV export.
-- **Limitations:** core screens/operations parity only (not full WinForms parity); DOCX is a simple generated document without tag substitution in Word templates; PDF uses Helvetica with Cyrillic transliteration; no LLM studio, template/tag editor, normative acts registry, audit log or CSV import yet. See [`rust/README.md`](rust/README.md).
-- **Previous version:** tag `v1.4.0`, branch `backup/pre-rust`, release `v1.4.0` (sources only). Changelog: [`CHANGELOG.md`](CHANGELOG.md); release notes: [`docs/RELEASES/v2.0.0.md`](docs/RELEASES/v2.0.0.md).
+- **Native version v2.1.0 (`rust/`):** Rust + `eframe/egui`, one `ot-baza.exe`, no browser/Node/WebView2. Data in `data/ot_database.json` next to the EXE (fallback `%LOCALAPPDATA%\OT-Baza`), atomic `.tmp` → rename saves, daily backups (up to 30 copies). Documents in `documents/<Category>/`, templates in `templates/`, normative files in `normatives/`.
+- **Build:** `cd rust && cargo test && cargo build --release` (stable Rust + GNU toolchain `stable-x86_64-pc-windows-gnu` with MinGW-w64, used for the release, or MSVC Build Tools). Release archive: `ot-baza-windows-x64.zip` in GitHub Releases tag `v2.1.0`.
+- **Screens:** Dashboard (counts, deadlines, obligations), Deadlines, Obligations (employee events → catalog rules, periodicity, SOUT class, document generation), Inspection readiness, Normative registry (requirements + documents), Organizations, generic module tables, Templates & documents (template/tag editor, `.docx` form import with XML tag substitution, DOCX generation and registry), Audit log, LLM studio (Ollama, OpenAI-compatible APIs, Anthropic, Gemini; PII masking, history), Organization profile.
+- **Documents & tables:** DOCX from tagged text templates and from ready Word `.docx` forms (including tags split across runs); PDF with embedded DejaVu Sans (real Cyrillic, no transliteration); XLSX and CSV import (`;`, `,`, tab; UTF-8/Windows-1251; header or positional mapping); XLSX/CSV export (UTF-8 BOM, `;`).
+- **Limitations:** built-in data — 7 modules, 7 text templates, 18 obligation rules, 5 text snippets of normative documents (original files and extra templates are user-provided); DOCX from plain text uses simple paragraphs; PDF is a simple linear layout; live LLM calls need a server/network/key. See [`rust/README.md`](rust/README.md).
+- **Previous versions:** v2.0.0 (first Rust release) and v1.4.0 (tag `v1.4.0`, branch `backup/pre-rust`, source-only release) are preserved. Changelog: [`CHANGELOG.md`](CHANGELOG.md); release notes: [`docs/RELEASES/v2.1.0.md`](docs/RELEASES/v2.1.0.md).
 - **Web version:** `pnpm install && pnpm dev`; checks `pnpm lint`, `pnpm test`, `pnpm build`.

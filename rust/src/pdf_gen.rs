@@ -1,68 +1,44 @@
-use crate::model::{self, Obj};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use printpdf::*;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
+pub const PDF_FONT_BYTES: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
+
+/// Генерация PDF с встроенным DejaVuSans: кириллица отображается и копируется.
 pub fn generate_simple_pdf(title: &str, lines: &[String], out_path: &Path) -> Result<()> {
-    let (doc, page1, layer1) = PdfDocument::new(title, Mm(210.0), Mm(297.0), "Layer 1");
-    let font = doc.add_builtin_font(BuiltinFont::Helvetica)?;
-    let mut current_layer = doc.get_page(page1).get_layer(layer1);
-    let mut y = 280.0_f64;
-    let x = 20.0_f64;
-
-    current_layer.use_text(safe_pdf_text(title), 14.0, Mm(x as f32), Mm(y as f32), &font);
-    y -= 10.0;
-    for line in lines {
-        if y < 20.0 {
-            let (page, layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer");
-            current_layer = doc.get_page(page).get_layer(layer);
-            y = 280.0;
-        }
-        let text = safe_pdf_text(line);
-        // split long lines
-        for chunk in wrap(&text, 90) {
-            if y < 20.0 {
-                let (page, layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer");
-                current_layer = doc.get_page(page).get_layer(layer);
-                y = 280.0;
-            }
-            current_layer.use_text(chunk, 10.0, Mm(x as f32), Mm(y as f32), &font);
-            y -= 5.0;
-        }
-    }
-
-    let file = File::create(out_path)?;
-    doc.save(&mut BufWriter::new(file))?;
+    let bytes = generate_simple_pdf_bytes(title, lines)?;
+    if let Some(parent) = out_path.parent() { std::fs::create_dir_all(parent)?; }
+    std::fs::write(out_path, bytes)?;
     Ok(())
 }
 
-fn safe_pdf_text(s: &str) -> String {
-    // printpdf builtin fonts don't support Cyrillic; transliterate minimally for readability
-    // Keep ASCII and replace common Cyrillic chars.
-    let mut out = String::new();
-    for ch in s.chars() {
-        if ch.is_ascii() {
-            out.push(ch);
-        } else {
-            out.push(translit(ch));
+pub fn generate_simple_pdf_bytes(title: &str, lines: &[String]) -> Result<Vec<u8>> {
+    let (doc, page1, layer1) = PdfDocument::new(title, Mm(210.0), Mm(297.0), "Layer 1");
+    let font = doc.add_external_font(PDF_FONT_BYTES).context("встраивание шрифта DejaVuSans")?;
+    let mut layer = doc.get_page(page1).get_layer(layer1);
+    let mut y: f32 = 280.0;
+    let x: f32 = 18.0;
+
+    layer.use_text(title, 14.0, Mm(x), Mm(y), &font);
+    y -= 10.0;
+    for line in lines {
+        let text = if line.trim().is_empty() { " ".to_string() } else { line.clone() };
+        for chunk in wrap(&text, 92) {
+            if y < 20.0 {
+                let (p, l) = doc.add_page(Mm(210.0), Mm(297.0), "Layer");
+                layer = doc.get_page(p).get_layer(l);
+                y = 280.0;
+            }
+            layer.use_text(chunk, 10.0, Mm(x), Mm(y), &font);
+            y -= 5.2;
         }
     }
-    out
-}
 
-fn translit(c: char) -> char {
-    // basic mapping; better than dropping chars
-    match c {
-        'А'|'а' => 'a', 'Б'|'б' => 'b', 'В'|'в' => 'v', 'Г'|'г' => 'g', 'Д'|'д' => 'd',
-        'Е'|'е'|'Ё'|'ё' => 'e', 'Ж'|'ж' => 'z', 'З'|'з' => 'z', 'И'|'и'|'Й'|'й' => 'i',
-        'К'|'к' => 'k', 'Л'|'л' => 'l', 'М'|'м' => 'm', 'Н'|'н' => 'n', 'О'|'о' => 'o',
-        'П'|'п' => 'p', 'Р'|'р' => 'r', 'С'|'с' => 's', 'Т'|'т' => 't', 'У'|'у' => 'u',
-        'Ф'|'ф' => 'f', 'Х'|'х' => 'h', 'Ц'|'ц' => 'c', 'Ч'|'ч' => 'c', 'Ш'|'ш'|'Щ'|'щ' => 's',
-        'Ы'|'ы' => 'y', 'Э'|'э' => 'e', 'Ю'|'ю' => 'u', 'Я'|'я' => 'y', 'Ь'|'ь'|'Ъ'|'ъ' => '?',
-        '№' => '#', '—' => '-', '–' => '-', '«'|'»' => '"', _ => '?'
-    }
+    let mut out = Vec::new();
+    doc.save(&mut BufWriter::new(&mut out))?;
+    Ok(out)
 }
 
 fn wrap(s: &str, max: usize) -> Vec<String> {
@@ -70,15 +46,45 @@ fn wrap(s: &str, max: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut count = 0usize;
-    for ch in s.chars() {
-        cur.push(ch);
-        count += 1;
-        if count >= max {
-            out.push(cur.clone());
+    for word in s.split_inclusive(' ') {
+        let wlen = word.chars().count();
+        if count + wlen > max && count > 0 {
+            out.push(cur.trim_end().to_string());
             cur.clear();
             count = 0;
         }
+        if wlen > max {
+            for ch in word.chars() {
+                cur.push(ch);
+                count += 1;
+                if count >= max {
+                    out.push(cur.trim_end().to_string());
+                    cur.clear();
+                    count = 0;
+                }
+            }
+        } else {
+            cur.push_str(word);
+            count += wlen;
+        }
     }
-    if !cur.is_empty() { out.push(cur); }
+    if !cur.trim().is_empty() { out.push(cur.trim_end().to_string()); }
+    if out.is_empty() { out.push(String::new()); }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embeds_cyrillic_font_and_generates_pdf() {
+        let bytes = generate_simple_pdf_bytes("Сводка по организации", &["Организация: ООО «Ромашка»".to_string(), "Работник: Иванов Иван Иванович".to_string(), "ИНН 7700000000".to_string()]).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("/FontFile2") || text.contains("/CIDFontType2"), "font not embedded");
+        assert!(text.contains("DejaVu"), "DejaVu font name missing");
+        assert!(bytes.len() > 20_000, "pdf too small: {}", bytes.len());
+        assert!(!text.contains("Ivanov"), "old transliteration should not be used");
+    }
 }
