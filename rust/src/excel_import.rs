@@ -369,7 +369,7 @@ mod tests {
         ws.write_string(1, 16, "10.03.2026").unwrap();
         ws.write_string(1, 18, "2").unwrap();
         // строка без должности должна быть пропущена
-        ws.write_string(2, 1, "Бала").unwrap();
+        ws.write_string(2, 1, "Без должности").unwrap();
 
         let ws2 = wb.add_worksheet();
         ws2.set_name("ДАННЫЕ").unwrap();
@@ -396,7 +396,7 @@ mod tests {
             let tab = crate::obligations_engine::find_tab_by_module(ent, "employees").unwrap();
             let rows = model::arr(tab.get("rows"));
             assert!(rows.iter().any(|r| model::s(r.get("emp_fio")) == "Иванов Иван Иванович"));
-            assert!(!rows.iter().any(|r| model::s(r.get("emp_fio")) == "Бала"));
+            assert!(!rows.iter().any(|r| model::s(r.get("emp_fio")) == "Без должности"));
             let emp = rows.iter().map(|r| model::obj(Some(r))).find(|r| model::s(r.get("emp_seq")) == "59").unwrap();
             assert_eq!(model::s(emp.get("emp_pso")), "нет");
             assert_eq!(model::s(emp.get("emp_hire_date")), "");

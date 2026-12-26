@@ -275,7 +275,7 @@ mod tests {
             let etab = store::find_tab_by_module(ent, "employees").unwrap();
             let eid_tab = model::s(etab.get("id"));
             let mut e = store::find_tab_mut(ent, &eid_tab).unwrap();
-            e.insert("rows".into(), json!([{"id":"emp_med_1","emp_seq":"59","emp_fio":"Зубарев Владимир Юрьевич","emp_position":"Техник по эксплуатации и ремонту оборудования","emp_dept":"Производственный отдел","emp_hire_date":"2026-11-10","emp_birth_date":"2004-04-24","emp_mo_type":"нет","emp_pso":"","emp_gender":"муж","emp_status":"Работает"}]));
+            e.insert("rows".into(), json!([{"id":"emp_med_1","emp_seq":"59","emp_fio":"Соколов Иван Петрович","emp_position":"Техник по эксплуатации и ремонту оборудования","emp_dept":"Производственный отдел","emp_hire_date":"2026-11-10","emp_birth_date":"1999-05-20","emp_mo_type":"нет","emp_pso":"","emp_gender":"муж","emp_status":"Работает"}]));
         }).unwrap();
         (store, emp_id, today)
     }

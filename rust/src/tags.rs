@@ -277,7 +277,7 @@ fn fmt_any_date(raw: &str) -> String {
     dates::parse_date(&t).map(dates::fmt_date).unwrap_or(t)
 }
 
-/// ФИО кратко: «Кириллов Пётр Михайлович» → «Кириллов П.М.».
+/// ФИО кратко: «Иванов Иван Иванович» → «Иванов И.И.».
 pub fn short_fio(full: &str) -> String {
     let parts: Vec<&str> = full.split_whitespace().collect();
     if parts.is_empty() { return String::new(); }

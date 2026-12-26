@@ -254,7 +254,7 @@ mod tests {
             ])); }
             let emp_tab = store::find_tab_by_module(ent, "employees").map(|t| model::s(t.get("id"))).unwrap();
             if let Some(t) = store::find_tab_mut(ent, &emp_tab) { t.insert("rows".into(), json!([
-                {"id":"emp1","emp_seq":"59","emp_fio":"Зубарев Владимир Юрьевич","emp_dept":"Производственный отдел","emp_position":"Техник по эксплуатации и ремонту оборудования","emp_hire_date":"2026-04-14","emp_birth_date":"2004-04-24","emp_manager":"Руководитель производственного отдела Шмаль А.А.","emp_generate_flag":"да","emp_knowledge_check":"да","emp_snils":"000-000-000 00","emp_phone":"+7 000 000-00-00","emp_mo_type":"нет","emp_pso":"да","emp_gender":"муж","emp_status":"Работает"}
+                {"id":"emp1","emp_seq":"59","emp_fio":"Соколов Иван Петрович","emp_dept":"Производственный отдел","emp_position":"Техник по эксплуатации и ремонту оборудования","emp_hire_date":"2026-04-14","emp_birth_date":"1999-05-20","emp_manager":"Руководитель производственного отдела Иванов А.А.","emp_generate_flag":"да","emp_knowledge_check":"да","emp_snils":"000-000-000 00","emp_phone":"+7 000 000-00-00","emp_mo_type":"нет","emp_pso":"да","emp_gender":"муж","emp_status":"Работает"}
             ])); }
         }).unwrap();
         let ent = store.active_entity().unwrap();
@@ -271,21 +271,21 @@ mod tests {
         assert_eq!(rep.processed_rows, 1);
         // Вводный + СЛ + Лист_Рабочие + МО + ПСО = 5 (Вид МО = нет)
         assert_eq!(rep.generated_files, 5, "{:?}", rep.warnings);
-        let expected = "59_Вводный_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx";
+        let expected = "59_Вводный_Соколов_Иван_Петрович_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx";
         let p = dir.join("documents").join("инструктажи").join(expected);
         assert!(p.exists(), "нет {}", p.display());
         let text = extract_docx_text(&p);
-        assert!(text.contains("Зубарев Владимир Юрьевич"));
+        assert!(text.contains("Соколов Иван Петрович"));
         assert!(text.contains("14.04.2026"));
-        assert!(text.contains("24.04.2004"));
+        assert!(text.contains("20.05.1999"));
         assert!(text.contains("Программа инструктажа техников"));
         assert!(text.contains("Спецова Анна Павловна"));
         assert!(text.contains("Пример"), "шаблон должен подставлять краткое наименование: {}", text.chars().take(500).collect::<String>());
         assert!(!text.contains("{{"), "остались незаполненные теги: {}", text);
         assert!(!text.contains("«Пример»") || !text.contains("ООО «Пример»"), "наименование не должно дублироваться");
-        let sl = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_СЛ_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));
+        let sl = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_СЛ_Соколов_Иван_Петрович_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));
         assert!(sl.contains("15.04.2026"), "дата стажировки = следующий рабочий день после 14.04.2026 (вт → ср 15.04): {}", sl.chars().take(300).collect::<String>());
-        let mo = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_МО_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));
+        let mo = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_МО_Соколов_Иван_Петрович_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));
         assert!(mo.contains("ООО «Медцентр»"));
         assert!(mo.contains("Директоров") == false);
         assert!(mo.contains("Спецова А.П."));
@@ -316,7 +316,7 @@ mod tests {
         let mut rep = PackageReport::default();
         store.update_active_entity(|ent| { rep = generate_for_marked(ent, &dir, today, None); }).unwrap();
         assert_eq!(rep.generated_files, 1, "{:?}", rep.warnings);
-        assert!(dir.join("documents/периодический МО/59_МО_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx").exists());
+        assert!(dir.join("documents/периодический МО/59_МО_Соколов_Иван_Петрович_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
