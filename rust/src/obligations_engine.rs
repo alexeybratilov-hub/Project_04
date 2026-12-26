@@ -75,9 +75,8 @@ fn ensure_array<'a>(ent: &'a mut Obj, key: &str) -> &'a mut Vec<Value> {
     ent.get_mut(key).unwrap().as_array_mut().unwrap()
 }
 
-fn event_id_for(row_id: &str, event_type: &str) -> String {
-    let ts = chrono::Local::now().format("%Y%m%d%H%M%S%3f");
-    format!("evt_{}_{}_{}", row_id, event_type, ts)
+fn new_event_id(row_id: &str, event_type: &str) -> String {
+    format!("evt_{}_{}_{}", row_id, event_type, uuid::Uuid::new_v4().simple())
 }
 
 /// Регистрирует событие работника и порождает обязательства по правилам каталога.
@@ -86,17 +85,30 @@ pub fn register_event(ent: &mut Obj, catalog: &Catalog, employee_row_id: &str, e
     if employee_row_id.trim().is_empty() { return Err("Не выбран работник".into()); }
     if find_employee(ent, employee_row_id).is_none() { return Err(format!("Работник {} не найден", employee_row_id)); }
     let ev_type = normalize_event_type(event_type);
-    let event_id = event_id_for(employee_row_id, &ev_type);
-    {
-        let events = ensure_array(ent, "employeeEvents");
-        let mut ev = Map::new();
-        ev.insert("id".into(), Value::String(event_id.clone()));
-        ev.insert("employeeRowId".into(), Value::String(employee_row_id.into()));
-        ev.insert("type".into(), Value::String(ev_type.clone()));
-        ev.insert("date".into(), Value::String(dates::iso_date(event_date)));
-        ev.insert("createdAt".into(), Value::String(model::now_iso()));
-        events.push(Value::Object(ev));
-    }
+    let date_iso = dates::iso_date(event_date);
+    // Идемпотентность: то же событие (работник + тип + дата) переиспользует существующий eventId,
+    // поэтому повторная регистрация не создаёт дублей событий и обязательств.
+    let existing_event_id = ensure_array(ent, "employeeEvents").iter().find_map(|e| {
+        let o = e.as_object()?;
+        if model::s(o.get("employeeRowId")) == employee_row_id
+            && normalize_event_type(&model::s(o.get("type"))) == ev_type
+            && model::s(o.get("date")) == date_iso { Some(model::s(o.get("id"))) } else { None }
+    });
+    let event_id = match existing_event_id {
+        Some(id) => id,
+        None => {
+            let id = new_event_id(employee_row_id, &ev_type);
+            let events = ensure_array(ent, "employeeEvents");
+            let mut ev = Map::new();
+            ev.insert("id".into(), Value::String(id.clone()));
+            ev.insert("employeeRowId".into(), Value::String(employee_row_id.into()));
+            ev.insert("type".into(), Value::String(ev_type.clone()));
+            ev.insert("date".into(), Value::String(date_iso));
+            ev.insert("createdAt".into(), Value::String(model::now_iso()));
+            events.push(Value::Object(ev));
+            id
+        }
+    };
     let position = employee_position(ent, employee_row_id);
     let sout_class = resolve_sout_class(ent, &position);
 
@@ -338,4 +350,24 @@ mod tests {
         assert_eq!(due_label("2026-02-23"), "23.02.2026");
         assert_eq!(event_label("accident"), "Несчастный случай");
     }
+    #[test]
+    fn repeated_event_is_idempotent() {
+        let cat = Catalog::load_embedded();
+        let mut ent = test_entity();
+        let d = dates::parse_date("2026-01-10").unwrap();
+        let first = register_event(&mut ent, &cat, "e1", "hire", d).unwrap();
+        let n1 = model::arr(ent.get("employeeObligations")).len();
+        let second = register_event(&mut ent, &cat, "e1", "hire", d).unwrap();
+        assert_eq!(first, second, "same employee/type/date must reuse duties ids");
+        assert_eq!(model::arr(ent.get("employeeObligations")).len(), n1, "no duplicate obligations");
+        assert_eq!(model::arr(ent.get("employeeEvents")).len(), 1, "no duplicate event");
+        // другой тип события создаёт новый eventId и свои обязательства
+        let other = register_event(&mut ent, &cat, "e1", "dismissal", d).unwrap();
+        assert_ne!(first, other);
+        assert_eq!(model::arr(ent.get("employeeEvents")).len(), 2);
+        let ids: Vec<String> = model::arr(ent.get("employeeObligations")).iter().map(|o| model::s(o.get("id"))).collect();
+        let uniq: std::collections::BTreeSet<&String> = ids.iter().collect();
+        assert_eq!(ids.len(), uniq.len());
+    }
+
 }

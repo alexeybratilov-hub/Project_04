@@ -38,6 +38,7 @@ pub struct LlmUi {
     pub last_tab_id: String,
     pub last_row_id: String,
     pub last_row_name: String,
+    pub last_entity_id: String,
     pub last_anonymize: bool,
     pub last_pii: Option<PiiContext>,
     pub last_rehydrated: usize,
@@ -54,7 +55,7 @@ impl Default for LlmUi {
             requirements: String::new(), custom_instructions: String::new(), anonymize: true,
             pending: None, conn_pending: None, last_output: String::new(), last_masked: String::new(), last_model: String::new(),
             last_prompt: String::new(), last_error: String::new(), last_doc_type: String::new(), last_tab_id: String::new(),
-            last_row_id: String::new(), last_row_name: String::new(), last_anonymize: false, last_pii: None, last_rehydrated: 0,
+            last_row_id: String::new(), last_row_name: String::new(), last_entity_id: String::new(), last_anonymize: false, last_pii: None, last_rehydrated: 0,
             history_search: String::new(),
         }
     }
@@ -83,7 +84,7 @@ impl OtApp {
         self.llm_ui.temperature = cfg.get("temperature").and_then(|v| v.as_f64()).unwrap_or(0.3).to_string();
         self.llm_ui.available_models = model::arr(cfg.get("availableModels")).iter().map(|v| model::s(Some(v))).filter(|s| !s.is_empty()).collect();
         if self.llm_ui.available_models.is_empty() { self.llm_ui.available_models = preset.popular_models.iter().map(|s| s.to_string()).collect(); }
-        self.llm_ui.anonymize = preset.kind == "api";
+        self.llm_ui.anonymize = model::s(cfg.get("providerKind")) == "api";
         self.llm_ui.custom_model = if self.llm_ui.available_models.iter().any(|m| *m == self.llm_ui.model) { String::new() } else { self.llm_ui.model.clone() };
         self.llm_ui.initialized = true;
     }
@@ -95,9 +96,11 @@ impl OtApp {
         let model_choice = if self.llm_ui.model.trim().is_empty() || self.llm_ui.model == "__custom__" { self.llm_ui.custom_model.trim().to_string() } else { self.llm_ui.model.clone() };
         let model_final = if model_choice.is_empty() { preset.default_model.to_string() } else { model_choice };
         m.insert("providerId".into(), Value::String(pid.clone()));
-        m.insert("providerKind".into(), Value::String(preset.kind.into()));
         m.insert("apiFormat".into(), Value::String(preset.api_format.into()));
-        m.insert("endpoint".into(), Value::String(if self.llm_ui.endpoint.trim().is_empty() { preset.default_endpoint.into() } else { self.llm_ui.endpoint.trim().to_string() }));
+        let ep_final = if self.llm_ui.endpoint.trim().is_empty() { preset.default_endpoint.to_string() } else { self.llm_ui.endpoint.trim().to_string() };
+        let kind_final = if preset.kind == "api" || llm::endpoint_is_remote(&ep_final) { "api" } else { "local" };
+        m.insert("providerKind".into(), Value::String(kind_final.into()));
+        m.insert("endpoint".into(), Value::String(ep_final));
         m.insert("model".into(), Value::String(model_final));
         m.insert("apiKey".into(), Value::String(self.llm_ui.api_key.clone()));
         let timeout = self.llm_ui.timeout_ms.trim().parse::<i64>().unwrap_or(45000);
@@ -158,23 +161,28 @@ impl OtApp {
                     let output_snippet: String = output.chars().take(240).collect();
                     let output_full = output.clone();
                     let prompt_summary: String = prompt.chars().take(400).collect();
-                    let _ = self.store.update_active_entity(|ent| {
-                        if !ent.get("llmLogs").map(|v| v.is_array()).unwrap_or(false) { ent.insert("llmLogs".into(), Value::Array(vec![])); }
-                        let tab_name = model::arr(ent.get("tabs")).iter().map(|t| model::obj(Some(t))).find(|t| model::s(t.get("id")) == tab_id).map(|t| model::s(t.get("name"))).unwrap_or_default();
-                        let mut m = Map::new();
-                        m.insert("id".into(), Value::String(format!("llm_{}", uuid::Uuid::new_v4().simple())));
-                        m.insert("timestamp".into(), Value::String(model::now_iso()));
-                        m.insert("templateName".into(), Value::String(title.clone()));
-                        m.insert("tabName".into(), Value::String(tab_name));
-                        m.insert("rowIdentifier".into(), Value::String(row_name.clone()));
-                        m.insert("modelUsed".into(), Value::String(model_for_log.clone()));
-                        m.insert("promptSummary".into(), Value::String(prompt_summary));
-                        m.insert("outputSnippet".into(), Value::String(output_snippet));
-                        m.insert("fullOutput".into(), Value::String(output_full));
-                        ent.get_mut("llmLogs").unwrap().as_array_mut().unwrap().push(Value::Object(m));
-                        crate::audit::append_audit(ent, "generate", "", "", &row_id, &row_name, &format!("LLM-генерация: {} ({})", title, model_for_log), vec![]);
-                    });
+                    if self.store.active_entity_id() == self.llm_ui.last_entity_id {
+                        let _ = self.store.update_active_entity(|ent| {
+                            if !ent.get("llmLogs").map(|v| v.is_array()).unwrap_or(false) { ent.insert("llmLogs".into(), Value::Array(vec![])); }
+                            let tab_name = model::arr(ent.get("tabs")).iter().map(|t| model::obj(Some(t))).find(|t| model::s(t.get("id")) == tab_id).map(|t| model::s(t.get("name"))).unwrap_or_default();
+                            let mut m = Map::new();
+                            m.insert("id".into(), Value::String(format!("llm_{}", uuid::Uuid::new_v4().simple())));
+                            m.insert("timestamp".into(), Value::String(model::now_iso()));
+                            m.insert("templateName".into(), Value::String(title.clone()));
+                            m.insert("tabName".into(), Value::String(tab_name));
+                            m.insert("rowIdentifier".into(), Value::String(row_name.clone()));
+                            m.insert("modelUsed".into(), Value::String(model_for_log.clone()));
+                            m.insert("promptSummary".into(), Value::String(prompt_summary));
+                            m.insert("outputSnippet".into(), Value::String(output_snippet));
+                            m.insert("fullOutput".into(), Value::String(output_full));
+                            ent.get_mut("llmLogs").unwrap().as_array_mut().unwrap().push(Value::Object(m));
+                            crate::audit::append_audit(ent, "generate", "", "", &row_id, &row_name, &format!("LLM-генерация: {} ({})", title, model_for_log), vec![]);
+                        });
+
                     self.set_status(if rehydrated > 0 { format!("Готово: {} (восстановлено ПДн-маркеров: {})", model_used, rehydrated) } else { format!("Готово: {}", model_used) });
+                    } else {
+                        self.set_status("Организация сменилась во время генерации — результат показан, но не записан в её журнал");
+                    }
                 }
                 Err(e) => {
                     self.llm_ui.last_error = e.clone();
@@ -243,7 +251,7 @@ impl OtApp {
                     self.llm_ui.available_models = p.popular_models.iter().map(|s| s.to_string()).collect();
                     self.llm_ui.connection_ok = None;
                     self.llm_ui.connection_message.clear();
-                    self.llm_ui.anonymize = p.kind == "api";
+                    self.llm_ui.anonymize = p.kind == "api" || llm::endpoint_is_remote(&self.llm_ui.endpoint);
                 }
                 ui.end_row();
                 ui.label("Endpoint (URL API)"); ui.add(egui::TextEdit::singleline(&mut self.llm_ui.endpoint).desired_width(480.0)); ui.end_row();
@@ -424,12 +432,14 @@ impl OtApp {
         }
         let (tab, row, row_name) = match found { Some(v) => v, None => { self.set_status("Выберите таблицу и запись"); return; } };
         let cfg = self.llm_cfg_from_ui();
-        let anonymize = self.llm_ui.anonymize;
+        let anonymize = self.llm_ui.anonymize || llm::endpoint_is_remote(&model::s(cfg.get("endpoint")));
+        let entity_id = self.store.active_entity_id();
         let prompt = llm::build_prompt(&ent, &tab, &row, &title, &self.llm_ui.requirements, &self.llm_ui.custom_instructions, anonymize);
         let pii = llm::extract_pii_context(&ent, &tab, &row);
         let preset_info = llm::preset(&model::s(cfg.get("providerId")));
         let model_label = format!("{}: {}", preset_info.name, model::s(cfg.get("model")));
         self.llm_ui.last_doc_type = title;
+        self.llm_ui.last_entity_id = entity_id;
         self.llm_ui.last_tab_id = tab_id;
         self.llm_ui.last_row_id = row_id;
         self.llm_ui.last_row_name = row_name;
@@ -452,6 +462,10 @@ impl OtApp {
     fn llm_save_output_docx(&mut self) {
         let text = self.llm_ui.last_output.clone();
         if text.trim().is_empty() { self.set_status("Нет текста для сохранения"); return; }
+        if !self.llm_ui.last_entity_id.is_empty() && self.store.active_entity_id() != self.llm_ui.last_entity_id {
+            self.set_status("Результат относится к другой организации — переключитесь обратно, чтобы сохранить документ");
+            return;
+        }
         let title = if self.llm_ui.last_doc_type.is_empty() { "Документ LLM".to_string() } else { self.llm_ui.last_doc_type.clone() };
         let stem = format!("{}_{}", documents::safe_file_name(&title), chrono::Local::now().format("%Y%m%d_%H%M%S"));
         let row_id = self.llm_ui.last_row_id.clone();

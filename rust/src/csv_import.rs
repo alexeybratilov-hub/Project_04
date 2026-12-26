@@ -93,10 +93,13 @@ pub fn import_rows_from_csv(bytes: &[u8], cols: &[Value]) -> Result<CsvImportRep
         for (ci, c) in cols.iter().enumerate() {
             let col_id = model::s(c.get("id"));
             if col_id.is_empty() { continue; }
-            let idx = if use_header {
-                matched.get(ci).cloned().flatten().unwrap_or(ci)
-            } else { ci };
-            let val = rec.get(idx).map(|s| s.trim().to_string()).unwrap_or_default();
+            let val = if use_header {
+                // при наличии заголовков берём только сопоставленную колонку;
+                // несопоставленные колонки остаются пустыми (не подставляем чужое поле по позиции)
+                matched.get(ci).cloned().flatten().and_then(|idx| rec.get(idx)).map(|s| s.trim().to_string()).unwrap_or_default()
+            } else {
+                rec.get(ci).map(|s| s.trim().to_string()).unwrap_or_default()
+            };
             obj.insert(col_id, Value::String(val));
         }
         rows.push(Value::Object(obj));
@@ -157,4 +160,19 @@ mod tests {
         assert_eq!(rep.rows.len(), 2);
         assert_eq!(model::s(rep.rows[1].as_object().unwrap().get("emp_fio")), "Petrov");
     }
+    #[test]
+    fn reordered_headers_do_not_fill_unmatched_columns() {
+        let csv = "Должность;ФИО;Телефон\nИнженер;Иванов И.И.;+79990000000\n";
+        let cols = vec![
+            json!({"id":"emp_fio","name":"ФИО"}),
+            json!({"id":"emp_dept","name":"Подразделение"}),
+            json!({"id":"emp_position","name":"Должность"}),
+        ];
+        let rep = import_rows_from_csv(csv.as_bytes(), &cols).unwrap();
+        let o = rep.rows[0].as_object().unwrap();
+        assert_eq!(model::s(o.get("emp_fio")), "Иванов И.И.");
+        assert_eq!(model::s(o.get("emp_position")), "Инженер");
+        assert_eq!(model::s(o.get("emp_dept")), "", "unmatched column must stay empty");
+    }
+
 }

@@ -21,8 +21,16 @@ Bilingual: русский раздел, затем English.
 
 **Изменено**
 - Зависимости Rust: добавлены `regex`, `encoding_rs`, `ureq` (json+tls), `base64`; версия пакета `ot-baza` — 2.1.0.
-- Проверки: `cargo test` — **30 passed** (включая headless UI-smoke всех экранов и подвкладок); `cargo build --release` — успешно.
+- Проверки: `cargo test` — **36 passed** (включая headless UI-smoke всех экранов и подвкладок); `cargo build --release` — успешно.
 - Документация RU+EN: `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.1.0.md`, проектные документы.
+
+**Исправлено по независимому ревью**
+- DOCX: вложенные абзацы (текстовые поля/надписи) больше не обрывают обработку остатка абзаца.
+- LLM: раздельные маркеры адреса организации и работника; категории маскирования ИНН/паспорта/даты рождения согласованы с восстановлением; не-loopback endpoint приравнивается к облачному API (маскирование + ключ); результат фоновой генерации не пишется в журнал другой организации после переключения.
+- CSV: при наличии заголовков несопоставленные колонки остаются пустыми (без подстановки по позиции).
+- Обязательства: повторная регистрация того же события (работник + тип + дата) идемпотентна; eventId — UUID.
+- Имена файлов: зарезервированные имена устройств Windows обезвреживаются (`nul.txt` → `nul_.txt`).
+- Добавлено 6 регрессионных тестов; итого **36 passed**.
 
 **Ограничения**
 - Встроенные данные — из `modules.json` (7 модулей, 7 шаблонов, 18 правил) и 5 текстовых сниппетов нормативных документов; оригинальные файлы нормативов и дополнительные шаблоны пользователь добавляет сам.
@@ -42,8 +50,16 @@ Bilingual: русский раздел, затем English.
 
 **Changed**
 - Rust dependencies: added `regex`, `encoding_rs`, `ureq` (json+tls), `base64`; `ot-baza` package version is 2.1.0.
-- Verification: `cargo test` — **30 passed** (including a headless UI smoke over all screens and sub-tabs); `cargo build --release` — OK.
+- Verification: `cargo test` — **36 passed** (including a headless UI smoke over all screens and sub-tabs); `cargo build --release` — OK.
 - RU+EN documentation: `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.1.0.md`, project docs.
+
+**Fixed after independent review**
+- DOCX: nested paragraphs (text boxes/shapes) no longer truncate processing of the rest of the paragraph.
+- LLM: distinct markers for organization vs employee address; INN/passport/birth-date masking categories now align with rehydration; non-loopback endpoints are treated as cloud APIs (masking + key); background generation results are not logged into a different organization after switching.
+- CSV: with headers present, unmatched columns stay empty (no positional mis-assignment).
+- Obligations: repeated registration of the same event (employee + type + date) is idempotent; eventId is a UUID.
+- File names: Windows reserved device names are neutralised (`nul.txt` → `nul_.txt`).
+- 6 regression tests added; **36 passed** in total.
 
 **Limitations**
 - Built-in data comes from `modules.json` (7 modules, 7 templates, 18 rules) and 5 text snippets of normative documents; original normative files and extra templates are user-provided.

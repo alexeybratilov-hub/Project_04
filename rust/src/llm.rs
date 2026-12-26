@@ -39,6 +39,21 @@ pub fn normalize_endpoint(endpoint: &str) -> String {
     endpoint.trim().trim_end_matches('/').to_string()
 }
 
+/// Удалённый ли endpoint (не loopback). Для удалённых адресов включаем режим облачного API:
+/// маскирование ПДн по умолчанию и требование ключа.
+pub fn endpoint_is_remote(endpoint: &str) -> bool {
+    let ep = endpoint.trim();
+    if ep.is_empty() { return false; }
+    let rest = ep.split_once("://").map(|(_, r)| r).unwrap_or(ep);
+    let authority = rest.split('/').next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next().unwrap_or(host_port).trim_start_matches('[')
+    } else { host_port.split(':').next().unwrap_or(host_port) };
+    let h = host.to_lowercase();
+    !(h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0")
+}
+
 /// Нормализует конфигурацию LLM (db.llmConfig) по пресету провайдера.
 pub fn normalize_config(raw: Option<&Value>) -> Obj {
     let r = raw.and_then(|v| v.as_object());
@@ -71,6 +86,9 @@ pub fn normalize_config(raw: Option<&Value>) -> Obj {
     } else {
         out.insert("availableModels".into(), Value::Array(p.popular_models.iter().map(|s| Value::String(s.to_string())).collect()));
     }
+    let ep_final = model::s(out.get("endpoint"));
+    let kind_final = if p.kind == "api" || endpoint_is_remote(&ep_final) { "api" } else { "local" };
+    out.insert("providerKind".into(), Value::String(kind_final.into()));
     out
 }
 
@@ -122,6 +140,9 @@ pub fn mask_pii_column_value(col_id: &str, col_name: &str, raw_val: &str) -> Str
         if key.contains("телефон") || key.contains("phone") { return "[Телефон скрыт]".into(); }
         if key.contains("email") || key.contains("e-mail") || key.contains("почт") { return "[Email скрыт]".into(); }
         if key.contains("адрес") || key.contains("address") { return "[Адрес скрыт]".into(); }
+        if key.contains("паспорт") || key.contains("passport") { return "[Паспорт скрыт]".into(); }
+        if key.contains("рожден") || key.contains("birth") { return "[Дата рождения скрыта]".into(); }
+        if key.contains("инн") || key.contains("inn") { return "[ИНН скрыт]".into(); }
         return "[ФИО скрыто (ПДн)]".into();
     }
     mask_free_text_pii(raw_val)
@@ -134,7 +155,8 @@ pub fn should_anonymize(provider_kind: &str, anonymize_override: Option<bool>) -
 #[derive(Debug, Clone, Default)]
 pub struct PiiContext {
     pub fio: String, pub snils: String, pub tab_num: String, pub phone: String, pub email: String,
-    pub address: String, pub inn: String, pub org_full: String, pub org_short: String,
+    pub address: String, pub inn: String, pub passport: String, pub birth: String,
+    pub org_full: String, pub org_short: String, pub org_address: String,
     pub org_req: String, pub director: String,
 }
 
@@ -149,9 +171,11 @@ fn inspect_row_pii(ctx: &mut PiiContext, tab: &Obj, row: &Obj) {
         else if ctx.tab_num.is_empty() && Regex::new(r"таб|tab_num").unwrap().is_match(&key) { ctx.tab_num = val; }
         else if ctx.phone.is_empty() && (key.contains("телефон") || key.contains("phone")) { ctx.phone = val; }
         else if ctx.email.is_empty() && Regex::new(r"email|e-mail|почт").unwrap().is_match(&key) { ctx.email = val; }
+        else if ctx.passport.is_empty() && (key.contains("паспорт") || key.contains("passport")) { ctx.passport = val; }
+        else if ctx.birth.is_empty() && (key.contains("рожден") || key.contains("birth")) { ctx.birth = val; }
         else if ctx.address.is_empty() && (key.contains("адрес") || key.contains("address")) { ctx.address = val; }
-        else if ctx.inn.is_empty() && Regex::new(r"(?:^|\W)инн(?:\W|$)|inn").unwrap().is_match(&key) { ctx.inn = val; }
-        else if ctx.fio.is_empty() && Regex::new(r"фио|fio|worker|victim|instructor|сотрудник|работник|пострадавш").unwrap().is_match(&key) { ctx.fio = val; }
+        else if ctx.inn.is_empty() && (key.contains("инн") || key.contains("inn")) { ctx.inn = val; }
+        else if ctx.fio.is_empty() && Regex::new(r"фио|fio|worker|victim|instructor|сотрудник|работник|пострадавш|физлицо|пациент|patient|employee").unwrap().is_match(&key) { ctx.fio = val; }
     }
 }
 
@@ -188,6 +212,7 @@ pub fn extract_pii_context(ent: &Obj, tab: &Obj, row: &Obj) -> PiiContext {
         ctx.org_req = format!("{} / {} / {}", dash(inn), dash(kpp), dash(ogrn));
     }
     ctx.director = model::s(profile.get("directorFio"));
+    ctx.org_address = model::s(profile.get("legalAddress"));
     ctx
 }
 
@@ -200,6 +225,9 @@ pub fn rehydrate_pii(text: &str, ctx: &PiiContext) -> (String, usize) {
     if !ctx.phone.is_empty() { replacements.push(("[Телефон скрыт]", ctx.phone.clone())); }
     if !ctx.email.is_empty() { replacements.push(("[Email скрыт]", ctx.email.clone())); }
     if !ctx.address.is_empty() { replacements.push(("[Адрес скрыт]", ctx.address.clone())); }
+    if !ctx.org_address.is_empty() { replacements.push(("[Адрес организации скрыт]", ctx.org_address.clone())); }
+    if !ctx.passport.is_empty() { replacements.push(("[Паспорт скрыт]", ctx.passport.clone())); }
+    if !ctx.birth.is_empty() { replacements.push(("[Дата рождения скрыта]", ctx.birth.clone())); }
     if !ctx.org_full.is_empty() { replacements.push(("[Организация скрыта]", ctx.org_full.clone())); }
     if !ctx.org_short.is_empty() { replacements.push(("[Организация]", ctx.org_short.clone())); }
     if !ctx.inn.is_empty() { replacements.push(("ИНН [скрыт]", format!("ИНН {}", ctx.inn))); replacements.push(("[ИНН скрыт]", ctx.inn.clone())); }
@@ -234,7 +262,7 @@ pub fn build_prompt(ent: &Obj, tab: &Obj, row: &Obj, template_title: &str, templ
         Some(format!("[Нормативный документ: {}]\n{}", model::s(o.get("fileName")), snippet))
     }).collect();
     let org_header = if anonymize {
-        "РЕКВИЗИТЫ ОРГАНИЗАЦИИ-РАБОТОДАТЕЛЯ (обезличены по 152-ФЗ):\n• Полное наименование: [Организация скрыта]\n• Краткое наименование: [Организация]\n• ИНН / КПП / ОГРН: [Скрыты]\n• Юридический адрес: [Адрес скрыт]\n• Руководитель: [Руководитель скрыт]\n\n".to_string()
+        "РЕКВИЗИТЫ ОРГАНИЗАЦИИ-РАБОТОДАТЕЛЯ (обезличены по 152-ФЗ):\n• Полное наименование: [Организация скрыта]\n• Краткое наименование: [Организация]\n• ИНН / КПП / ОГРН: [Скрыты]\n• Юридический адрес: [Адрес организации скрыт]\n• Руководитель: [Руководитель скрыт]\n\n".to_string()
     } else {
         format!("РЕКВИЗИТЫ ОРГАНИЗАЦИИ-РАБОТОДАТЕЛЯ:\n• Полное наименование: {}\n• Краткое наименование: {}\n• ИНН / КПП / ОГРН: {} / {} / {}\n• Юридический адрес: {}\n• Руководитель: {}\n\n",
             { let v = model::s(profile.get("fullName")); if v.is_empty() { model::s(profile.get("shortName")) } else { v } },
@@ -282,7 +310,7 @@ pub fn check_connection(cfg: &Obj) -> ConnectionResult {
     let api_key = model::s(c.get("apiKey"));
     let p = preset(&model::s(c.get("providerId")));
     if endpoint.is_empty() { return ConnectionResult { ok: false, models: vec![], error: Some("Не указан URL-адрес API провайдера.".into()) }; }
-    if p.requires_api_key && api_key.trim().is_empty() {
+    if (p.requires_api_key || endpoint_is_remote(&endpoint)) && api_key.trim().is_empty() {
         return ConnectionResult { ok: false, models: vec![], error: Some(format!("Для провайдера «{}» требуется указать API-ключ.", p.name)) };
     }
     let agent = agent_for(model::i(c.get("timeoutMs"), 8000));
@@ -322,7 +350,7 @@ pub fn generate_text(cfg: &Obj, prompt: &str) -> Result<String, String> {
     let model_name = model::s(c.get("model"));
     let preset_info = preset(&model::s(c.get("providerId")));
     if endpoint.is_empty() { return Err("Не указан URL-адрес API провайдера.".into()); }
-    if preset_info.requires_api_key && api_key.trim().is_empty() { return Err(format!("Для провайдера «{}» требуется API-ключ.", preset_info.name)); }
+    if (preset_info.requires_api_key || endpoint_is_remote(&endpoint)) && api_key.trim().is_empty() { return Err(format!("Для провайдера «{}» требуется API-ключ.", preset_info.name)); }
     let agent = agent_for(model::i(c.get("timeoutMs"), 45000));
     let temperature = c.get("temperature").and_then(|v| v.as_f64()).unwrap_or(0.3);
 
@@ -460,4 +488,61 @@ mod tests {
         let text = generate_text(cfg2.as_object().unwrap(), "Привет").unwrap();
         assert_eq!(text, "Текст документа");
     }
+    #[test]
+    fn remote_endpoint_forces_cloud_mode() {
+        assert!(!endpoint_is_remote("http://localhost:11434"));
+        assert!(!endpoint_is_remote("http://127.0.0.1:1234/v1"));
+        assert!(!endpoint_is_remote("http://[::1]:8080/v1"));
+        assert!(endpoint_is_remote("https://api.example.com/v1"));
+        assert!(endpoint_is_remote("http://192.168.1.5:11434"));
+        let cfg = normalize_config(Some(&json!({"providerId":"custom_local","endpoint":"http://192.168.1.5:11434"})));
+        assert_eq!(model::s(cfg.get("providerKind")), "api");
+        let cfg_local = normalize_config(Some(&json!({"providerId":"ollama","endpoint":"http://localhost:11434"})));
+        assert_eq!(model::s(cfg_local.get("providerKind")), "local");
+        // удалённый endpoint без ключа не проходит проверку
+        let bad = check_connection(&json!({"providerId":"custom_local","endpoint":"http://192.168.1.5:11434","apiFormat":"openai","timeoutMs":500}).as_object().unwrap().clone());
+        assert!(!bad.ok && bad.error.unwrap_or_default().contains("API-ключ"));
+    }
+
+    #[test]
+    fn column_categories_and_org_address_tokens() {
+        let ent = json!({"profile":{"fullName":"ООО Ромашка","shortName":"Ромашка","inn":"7700000000","kpp":"770001001","ogrn":"1027700000000","legalAddress":"г. Москва, ул. Организационная, 1","directorFio":"Петров П.П."}});
+        let tab = json!({"id":"tab_employees","name":"Сотрудники","columns":[
+            {"id":"emp_fio","name":"ФИО","type":"text"},
+            {"id":"emp_inn","name":"ИНН","type":"text"},
+            {"id":"emp_passport","name":"Паспорт","type":"text"},
+            {"id":"emp_birth","name":"Дата рождения","type":"date"},
+            {"id":"emp_address","name":"Адрес","type":"text"}
+        ],"rows":[],"attachedDocs":[]});
+        let row = json!({"id":"r1","emp_fio":"Иванов Иван","emp_inn":"770123456789","emp_passport":"4500 123456","emp_birth":"1980-05-01","emp_address":"г. Тверь, ул. Работника, 2"});
+        let (tabo, rowo) = (tab.as_object().unwrap(), row.as_object().unwrap());
+        let prompt = build_prompt(ent.as_object().unwrap(), tabo, rowo, "Документ", "", "", true);
+        assert!(!prompt.contains("Иванов Иван"));
+        assert!(!prompt.contains("770123456789"));
+        assert!(!prompt.contains("4500 123456"));
+        assert!(!prompt.contains("ул. Работника"));
+        assert!(prompt.contains("[ИНН скрыт]"));
+        assert!(prompt.contains("[Паспорт скрыт]"));
+        assert!(prompt.contains("[Дата рождения скрыта]"));
+        assert!(prompt.contains("Юридический адрес: [Адрес организации скрыт]"));
+        assert!(prompt.contains("Адрес: [Адрес скрыт]"));
+        let ctx = extract_pii_context(ent.as_object().unwrap(), tabo, rowo);
+        assert_eq!(ctx.fio, "Иванов Иван");
+        assert_eq!(ctx.inn, "770123456789");
+        assert_eq!(ctx.passport, "4500 123456");
+        assert_eq!(ctx.birth, "1980-05-01");
+        assert_eq!(ctx.address, "г. Тверь, ул. Работника, 2");
+        assert_eq!(ctx.org_address, "г. Москва, ул. Организационная, 1");
+        // обезличенный prompt → маркеры; восстановление возвращает разные адреса и все категории
+        let (restored, n) = rehydrate_pii(&prompt, &ctx);
+        assert!(n >= 7, "restored={}", n);
+        assert!(restored.contains("Иванов Иван"));
+        assert!(restored.contains("770123456789"));
+        assert!(restored.contains("4500 123456"));
+        assert!(restored.contains("1980-05-01"));
+        assert!(restored.contains("г. Тверь, ул. Работника, 2"));
+        assert!(restored.contains("Юридический адрес: г. Москва, ул. Организационная, 1"));
+        assert!(!restored.contains("[ИНН скрыт]") && !restored.contains("[Адрес организации скрыт]"));
+    }
+
 }

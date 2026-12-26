@@ -59,7 +59,7 @@ python build_native_windows.py
 
 ```bash
 cd rust
-cargo test             # 30 тестов (даты, DOCX, PDF, CSV, обязательства, аудит, LLM, UI-smoke)
+cargo test             # 36 тестов (даты, DOCX, PDF, CSV, обязательства, аудит, LLM, UI-smoke)
 cargo build --release  # target/release/ot-baza.exe
 cargo run --release
 ```

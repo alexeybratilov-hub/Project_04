@@ -14,7 +14,7 @@
 
 ```bash
 cd rust
-cargo test            # 30 тестов (даты, DOCX, PDF, CSV, обязательства, аудит, LLM, UI-smoke)
+cargo test            # 36 тестов (даты, DOCX, PDF, CSV, обязательства, аудит, LLM, UI-smoke)
 cargo build --release # -> target/release/ot-baza.exe
 cargo run --release   # запуск GUI
 ```
@@ -31,7 +31,7 @@ cargo run --release   # запуск GUI
 ### Экраны и возможности
 - **Главная (дашборд):** счётчики модулей и записей, сроки, обязательства в работе и просроченные, ближайшие сроки, быстрый переход.
 - **Контроль сроков:** расчёт по колонкам-датам и колонкам «Контроль сроков» (дни/месяцы/годы, порог предупреждения), статусы «ПРОСРОЧЕНО / СКОРО / ОК».
-- **Обязательства:** регистрация событий работника (приём, перевод, увольнение, несчастный случай) → требования по правилам каталога (`modules.json`): сроки, периодичность, класс СОУТ по должности из штатного расписания, нормативное основание, ограничения по должности (`positionMatches`). Идемпотентные id, закрытие (для периодических — автоматическое следующее требование), пропуск, возврат в работу, генерация документа по `templateId`.
+- **Обязательства:** регистрация событий работника (приём, перевод, увольнение, несчастный случай) → требования по правилам каталога (`modules.json`): сроки, периодичность, класс СОУТ по должности из штатного расписания, нормативное основание, ограничения по должности (`positionMatches`). Идемпотентность по (работник + тип события + дата): повторная регистрация не дублирует события и требования; закрытие (для периодических — автоматическое следующее требование), пропуск, возврат в работу, генерация документа по `templateId`.
 - **Готовность к проверке:** оценка заполненности профиля и базовых модулей.
 - **Нормативная база:** экран «Требования и основания» (18 правил: событие, модуль, срок/периодичность, основание) с поиском; экран «Документы» — 5 встроенных нормативных документов (текст-сниппет) + вложенные документы таблиц (импорт файла в `data/normatives/`, просмотр, открытие, удаление).
 - **Организации:** список, создание, переключение активной, удаление (кроме единственной). Данные организаций изолированы.
@@ -43,7 +43,7 @@ cargo run --release   # запуск GUI
   - генерация DOCX по выбранной записи в `documents/<Категория>/` с дедупликацией имён и записью в реестр `generatedDocs`; реестр документов с поиском, открытием и снятием с учёта.
 - **PDF:** встроенный шрифт DejaVu Sans (кириллица отображается и копируется, без транслитерации); сводка по организации и документы.
 - **Журнал изменений:** аудит действий по активной организации (создание/изменение/удаление строк с полями «было → стало», импорт, шаблоны/теги, обязательства, генерация документов), хранение последних 1000 записей, поиск, фильтр, очистка.
-- **LLM-студия:** провайдеры Ollama, LM Studio, vLLM/LocalAI, произвольный локальный/внешний OpenAI-совместимый API, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; настройки endpoint/модели/ключа/температуры/тайм-аута, проверка подключения и список моделей, сборка промпта из записи, прикреплённых нормативов и указаний, генерация в фоне, маскирование ПДн для облачных API и восстановление маркеров после ответа, сохранение результата в DOCX, история `llmLogs` с полным ответом и промптом.
+- **LLM-студия:** провайдеры Ollama, LM Studio, vLLM/LocalAI, произвольный локальный/внешний OpenAI-совместимый API, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; настройки endpoint/модели/ключа/температуры/тайм-аута, проверка подключения и список моделей, сборка промпта из записи, прикреплённых нормативов и указаний, генерация в фоне, маскирование ПДн для облачных API и восстановление маркеров после ответа, сохранение результата в DOCX, история `llmLogs` с полным ответом и промптом. Любой не-loopback endpoint (даже у «локального» пресета) приравнивается к облачному API: маскирование по умолчанию и требование ключа.
 - **Профиль организации:** редактирование реквизитов.
 
 ### Ограничения и примечания
@@ -65,7 +65,7 @@ Requires stable Rust and a linker:
 
 ```bash
 cd rust
-cargo test            # 30 tests (dates, DOCX, PDF, CSV, obligations, audit, LLM, UI smoke)
+cargo test            # 36 tests (dates, DOCX, PDF, CSV, obligations, audit, LLM, UI smoke)
 cargo build --release # -> target/release/ot-baza.exe
 cargo run --release   # start the GUI
 ```
@@ -82,7 +82,7 @@ A prebuilt Windows x64 archive (`ot-baza-windows-x64.zip`) is attached to GitHub
 ### Screens & features
 - **Dashboard:** module/record counts, overdue/upcoming deadlines, pending/overdue obligations, quick navigation.
 - **Deadlines:** derived from date and "deadline control" columns (periodicity days/months/years, warning threshold); statuses overdue/soon/ok.
-- **Obligations:** employee lifecycle events (hire, transfer, dismissal, accident) generate requirements from catalog rules (`modules.json`): due dates, periodicity, SOUT class resolved from the staffing table, legal basis, position filters (`positionMatches`). Idempotent ids; complete (periodic rules create the next task automatically), skip, reopen; generate a document by `templateId`.
+- **Obligations:** employee lifecycle events (hire, transfer, dismissal, accident) generate requirements from catalog rules (`modules.json`): due dates, periodicity, SOUT class resolved from the staffing table, legal basis, position filters (`positionMatches`). Idempotent by (employee + event type + date): a repeated registration does not duplicate events or requirements; complete (periodic rules create the next task automatically), skip, reopen; generate a document by `templateId`.
 - **Inspection readiness:** completeness check of the organization profile and base modules.
 - **Normative registry:** "Requirements & grounds" screen (18 rules with event, module, term/periodicity, legal basis, search) and "Documents" screen — 5 built-in normative documents (text snippets) plus per-tab attachments (import file into `data/normatives/`, view, open, delete).
 - **Organizations:** list, create, switch active, delete (except the last one); organization data is isolated.
@@ -94,7 +94,7 @@ A prebuilt Windows x64 archive (`ot-baza-windows-x64.zip`) is attached to GitHub
   - DOCX generation for a selected row into `documents/<Category>/` with duplicate-safe names and a `generatedDocs` registry entry; document registry with search, open and unregister.
 - **PDF:** embedded DejaVu Sans font (Cyrillic is displayed and copyable, no transliteration); organization summary and documents.
 - **Audit log:** actions on the active organization (row create/update/delete with field old → new values, imports, templates/tags, obligations, document generation), last 1000 entries kept, search, filter, clear.
-- **LLM studio:** providers Ollama, LM Studio, vLLM/LocalAI, custom local/external OpenAI-compatible API, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; endpoint/model/key/temperature/timeout settings; connection test and model list; prompt built from the row, attached normative docs and instructions; background generation; PII masking for cloud APIs and local rehydration of markers; save result to DOCX; history `llmLogs` with full output and prompt.
+- **LLM studio:** providers Ollama, LM Studio, vLLM/LocalAI, custom local/external OpenAI-compatible API, OpenAI, DeepSeek, OpenRouter, Groq, Anthropic, Gemini; endpoint/model/key/temperature/timeout settings; connection test and model list; prompt built from the row, attached normative docs and instructions; background generation; PII masking for cloud APIs and local rehydration of markers; save result to DOCX; history `llmLogs` with full output and prompt. Any non-loopback endpoint (even with a "local" preset) is treated as a cloud API: masking on by default and an API key is required.
 - **Organization profile:** edit company details.
 
 ### Limitations & notes

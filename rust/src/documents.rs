@@ -12,8 +12,18 @@ pub fn safe_file_name(value: &str) -> String {
     let mut name = if value.trim().is_empty() { "Документ".to_string() } else { value.trim().to_string() };
     for ch in ['<', '>', ':', '"', '/', '\\', '|', '?', '*'] { name = name.replace(ch, " "); }
     name = name.chars().map(|c| if (c as u32) < 32 { ' ' } else { c }).collect();
-    let name = name.trim().trim_end_matches('.').to_string();
-    if name.is_empty() { "Документ".into() } else { name.chars().take(150).collect() }
+    let mut name = name.trim().trim_end_matches('.').to_string();
+    if name.is_empty() { name = "Документ".into(); }
+    let mut name: String = name.chars().take(150).collect();
+    // зарезервированные имена устройств Windows (CON, PRN, AUX, NUL, COM1…9, LPT1…9):
+    // подчёркивание добавляем к основе ДО расширения (nul.txt -> nul_.txt), иначе имя всё ещё указывает на устройство
+    let stem = name.split('.').next().unwrap_or("").trim().to_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0');
+    if reserved {
+        if let Some(dot) = name.find('.') { name.insert(dot, '_'); } else { name.push('_'); }
+    }
+    name
 }
 
 pub fn format_size(bytes: usize) -> String {
@@ -356,4 +366,14 @@ mod tests {
         assert!(xml.contains("Раздел 1") && xml.contains("Текст инструкции"));
         assert_eq!(model::arr(ent.get("generatedDocs")).len(), 1);
     }
+    #[test]
+    fn safe_file_name_rejects_windows_reserved_names() {
+        assert!(safe_file_name("CON").starts_with("CON_"));
+        assert!(safe_file_name("nul.txt").starts_with("nul_"));
+        assert!(safe_file_name("COM1").starts_with("COM1_"));
+        assert!(!safe_file_name("console").contains('_') || safe_file_name("console") == "console");
+        assert_eq!(safe_file_name("  "), "Документ");
+        assert!(!safe_file_name("a/b:c?d*e").contains('/') && !safe_file_name("a/b:c?d*e").contains(':'));
+    }
+
 }

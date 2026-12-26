@@ -107,15 +107,30 @@ pub fn replace_in_paragraph(paragraph_xml: &str, ctx: &TagContext) -> String {
 }
 
 pub fn replace_in_xml(xml: &str, ctx: &TagContext) -> String {
-    let para_re = Regex::new(r"(?s)<w:p\b[^>]*>.*?</w:p>").unwrap();
+    // Вложенные абзацы (например, текст в надписях/текстовых полях) нельзя разбирать
+    // жадным regex до первого </w:p>: считаем глубину <w:p>…</w:p>.
+    let token_re = Regex::new(r"<w:p(?:\s[^>]*)?>|</w:p>").unwrap();
     let mut out = String::with_capacity(xml.len());
-    let mut last = 0usize;
-    for m in para_re.find_iter(xml) {
-        out.push_str(&xml[last..m.start()]);
-        out.push_str(&replace_in_paragraph(m.as_str(), ctx));
-        last = m.end();
+    let mut cursor = 0usize;
+    let mut depth = 0i32;
+    let mut para_start = 0usize;
+    for m in token_re.find_iter(xml) {
+        let tok = m.as_str();
+        if tok == "</w:p>" {
+            if depth > 0 {
+                depth -= 1;
+                if depth == 0 {
+                    out.push_str(&xml[cursor..para_start]);
+                    out.push_str(&replace_in_paragraph(&xml[para_start..m.end()], ctx));
+                    cursor = m.end();
+                }
+            }
+        } else if !tok.ends_with("/>") {
+            if depth == 0 { para_start = m.start(); }
+            depth += 1;
+        }
     }
-    out.push_str(&xml[last..]);
+    out.push_str(&xml[cursor..]);
     out
 }
 
@@ -269,4 +284,24 @@ mod tests {
         zip.by_name("word/document.xml").unwrap().read_to_string(&mut doc).unwrap();
         assert!(doc.contains("Приказ") && doc.contains("Текст приказа"));
     }
+    #[test]
+    fn handles_nested_paragraphs_in_textboxes() {
+        let tmp = std::env::temp_dir().join(format!("ot_baza_docx_nested_{}.docx", uuid::Uuid::new_v4().simple()));
+        let xml = r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{ФИО}</w:t></w:r><w:r><w:txbxContent><w:p><w:r><w:t>{Организация}</w:t></w:r></w:p></w:txbxContent></w:r><w:r><w:t> после поля</w:t></w:r></w:p></w:body></w:document>"#;
+        make_template_xml(&tmp, xml);
+        let mut ctx = TagContext::default();
+        ctx.insert("ФИО", "Иванов И. И.");
+        ctx.insert("Организация", "ООО Ромашка");
+        let out = std::env::temp_dir().join(format!("ot_baza_docx_nested_out_{}.docx", uuid::Uuid::new_v4().simple()));
+        render_docx_template(&tmp, &ctx, &out).unwrap();
+        let file = File::open(&out).unwrap();
+        let mut zip = ZipArchive::new(file).unwrap();
+        let mut doc = String::new();
+        zip.by_name("word/document.xml").unwrap().read_to_string(&mut doc).unwrap();
+        assert!(doc.contains("Иванов И. И."), "doc: {}", doc);
+        assert!(doc.contains("ООО Ромашка"), "doc: {}", doc);
+        assert!(doc.contains("после поля"), "run after textbox must be preserved: {}", doc);
+        assert!(!doc.contains("{ФИО}") && !doc.contains("{Организация}"));
+    }
+
 }
