@@ -256,14 +256,16 @@ impl OtApp {
                 }
                 BatchEvent::Finished { done, total, failed } => {
                     terminal = true;
-                    self.llm_ui.norm.running = false; self.llm_ui.norm.done = done; self.llm_ui.norm.total = total; self.llm_ui.norm.failed = failed;
-                    self.llm_ui.norm.messages.push(format!("■ Готово: успешно — {}, ошибок — {}, всего — {}", done.saturating_sub(failed), failed, total));
-                    self.set_status(format!("Нормокомплект готов: успешно {}, ошибок {}", done.saturating_sub(failed), failed));
+                    let failed_total = failed.max(self.llm_ui.norm.failed);
+                    self.llm_ui.norm.running = false; self.llm_ui.norm.done = done; self.llm_ui.norm.total = total; self.llm_ui.norm.failed = failed_total;
+                    self.llm_ui.norm.messages.push(format!("■ Готово: успешно — {}, ошибок — {}, всего — {}", done.saturating_sub(failed_total), failed_total, total));
+                    self.set_status(format!("Нормокомплект готов: успешно {}, ошибок {}", done.saturating_sub(failed_total), failed_total));
                 }
                 BatchEvent::Cancelled { done, total, failed } => {
                     terminal = true;
-                    self.llm_ui.norm.running = false; self.llm_ui.norm.done = done; self.llm_ui.norm.total = total; self.llm_ui.norm.failed = failed;
-                    self.llm_ui.norm.messages.push(format!("■ Остановлено: обработано {} из {}, успешно — {}, ошибок — {}", done, total, done.saturating_sub(failed), failed));
+                    let failed_total = failed.max(self.llm_ui.norm.failed);
+                    self.llm_ui.norm.running = false; self.llm_ui.norm.done = done; self.llm_ui.norm.total = total; self.llm_ui.norm.failed = failed_total;
+                    self.llm_ui.norm.messages.push(format!("■ Остановлено: обработано {} из {}, успешно — {}, ошибок — {}", done, total, done.saturating_sub(failed_total), failed_total));
                     self.set_status(format!("Нормокомплект остановлен: обработано {} из {}", done, total));
                 }
             }

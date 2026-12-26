@@ -1,6 +1,6 @@
 [package]
 name = "ot-baza"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 description = "ОТ-База — нативное приложение по охране труда (Rust/egui)"
 license = "UNLICENSED"

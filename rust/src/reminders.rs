@@ -125,7 +125,10 @@ pub fn collect_reminders(ent: &Obj, catalog: &Catalog, today: NaiveDate) -> Vec<
     }
 
     // Сроки из таблиц (колонки-даты «Следующий/Срок/…» и контролируемые сроки).
+    // Колонки, уже обработанные специализированными движками выше, пропускаем, чтобы не дублировать напоминания.
+    let handled = ["emp_mo_next_date", "emp_pso_next_date", "pos_sout_next_date", "med_next_date", "ppe_next_date", "fac_next_date"];
     for d in obligations::collect_deadlines(ent, catalog) {
+        if handled.contains(&d.column_id.as_str()) { continue; }
         if d.status != "overdue" && d.status != "soon" { continue; }
         if let Some(next) = d.next_date {
             out.push(Reminder {

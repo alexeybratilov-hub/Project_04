@@ -5,6 +5,45 @@ Bilingual: русский раздел, затем English.
 
 ---
 
+## [2.2.0] — 2026-12-26 — Автоматизация СИЗ, медосмотров, СОУТ, шаблонов и нормокомплекта / PPE, medical, SOUT, templates and normative kit
+
+### Русский
+**Добавлено**
+- **Импорт `Exel.xlsm`:** лист `СПИСОК` → сотрудники (все колонки книги), лист `ДАННЫЕ` → должности (статус, группа ЭБ, программы инструктажа/стажировки, вредность, периодичность МО, психиатрия, карты СОУТ/рисков). Исходная книга только читается; первый импорт заменяет демо-список, повторный — обновляет по ключу без дублей.
+- **Пакетная генерация DOCX 1:1 с макросом `GenerateInstructionDocs`:** Вводный; СЛ при программе стажировки; лист ознакомления по статусу (ИТР/Рабочие/Офис); МО при вредности; ПСО при требовании; для Вид МО «периодический»/«внеочередной» — только МО в отдельные папки. Папки `documents/инструктажи`, `documents/периодический МО`, `documents/внеочередной МО`; имена файлов `№_Шаблон_ФИО_Должность_Год.docx`; очистка флага ГЕНЕРАЦИЯ и дата инструктажа после успеха; предупреждения.
+- **8 встроенных обезличенных DOCX-бланков** (Вводный, СЛ, Лист_ИТР, Лист_Рабочие, Лист_Офис, МО, ПСО, ТЕХНИКИ_СИЗ) и полный контекст тегов: `{{прием}}`, `{{ДР}}`, `{{СТАЖ}}`, `{{дата_стажировки}}` (следующий рабочий день пн–пт), `{{ВИДМО}}`, `{{ФАКТОРЫ}}`, `{{СОУТ}}`, `{{РИСК}}`, программы, руководитель, СНИЛС, телефон, пол, проверка знаний, реквизиты профиля и медорганизации. ПДн/реквизиты заказчика в репозиторий не включены.
+- **СИЗ: приём, учёт, выдача:** номенклатура и типовой набор, приход/выдача/возврат/списание, контроль отрицательных остатков и задолженности, остатки ниже минимума, сроки следующей выдачи, журнал движений, экран «СИЗ у сотрудников».
+- **Медосмотры и МО / ПСО:** контроль по сотрудникам, разбор периодичности («1 раз в год/2 года/6 месяцев»), статусы, направление DOCX, отметка осмотра, следующая дата, журнал `medRecords`.
+- **СОУТ и гарантии:** класс, факторы, карты СОУТ/рисков, даты оценки и следующей СОУТ (60 мес.), статусы, гарантии и компенсации; редактирование через карточку должности.
+- **Напоминания о сроках:** СИЗ, МО/ПСО, СОУТ, обязательства, сроки таблиц; просроченные и ≤ 30 дней; фильтры и переходы; окно при запуске.
+- **Excel-экспорт всей базы:** многолистовой XLSX (вкладки модулей + «СИЗ остатки», «СИЗ движения», «СИЗ у сотрудников», «Медосмотры — контроль», «СОУТ и гарантии», «Напоминания», «Обязательства», «Документы»), автофильтр, закрепление шапки, ширины колонок.
+- **LLM «Нормокомплект»:** 33 вида нормативных документов, включая ИОТ и программы инструктажей/стажировки по должностям; фоновая очередь с прогрессом, остановкой после текущего и fail-fast после двух ошибок подряд; сохранение в `documents/Нормокомплект/<год>/<категория>/`, реестр и `llmLogs`; принудительное обезличивание реквизитов организации для облачных API с локальным восстановлением маркеров; ПДн работников не отправляются.
+- **CLI:** `--cli --data-dir <папка> [--import <Exel.xlsm> [--replace]] [--generate-marked] [--generate-all] [--export-all <файл.xlsx>] [--summary]`.
+
+**Изменено**
+- Версия пакета `ot-baza` — 2.2.0; включена feature `dates` у `calamine` (без новых внешних крейтов); формат базы расширен аддитивно.
+- `cargo test` — **50 passed, 0 failed** (+14 тестов); `cargo build --release` — успешно.
+- Документация RU+EN: `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.2.0.md`, `README.md`, проектные документы.
+
+**Ограничения**
+- Периодичность МО и Вид МО — расчётные эвристики; ПСО 60 мес.; юридическая/медицинская экспертиза не заменяются.
+- Напоминания встроенные, без системных push; `{{дата_стажировки}}` — только пн–пт.
+- Встроенные DOCX-бланки обезличены: перед генерацией заполните новые поля профиля (город, руководитель, специалист по ОТ, медорганизация, условия оплаты).
+- Реальные LLM-вызовы требуют сервер/сеть/ключ; автотесты — mock-HTTP.
+
+### English
+**Added**
+- **`Exel.xlsm` import:** `СПИСОК` → employees (all workbook columns), `ДАННЫЕ` → positions (status, electrical group, induction/internship programmes, hazards, exam periodicity, psychiatry, SOUT/risk cards). Read-only source; first import replaces demo rows, repeated imports update by key without duplicates.
+- **Batch DOCX generation 1:1 with `GenerateInstructionDocs`:** Вводный; СЛ when internship programme exists; acknowledgement sheet by status; МО for hazards; ПСО when required; for periodic/unscheduled exam type only МО in dedicated folders; flag cleared and briefing date updated; warnings.
+- **8 built-in anonymised DOCX forms** and full tag context (`{{прием}}`, `{{ДР}}`, `{{СТАЖ}}`, `{{дата_стажировки}}`, `{{ВИДМО}}`, `{{ФАКТОРЫ}}`, `{{СОУТ}}`, `{{РИСК}}`, programmes, manager, SNILS, phone, gender, knowledge check, company/medical fields). No customer PII in the repository.
+- **PPE intake/accounting/issue**, **medical exam and PSO control**, **SOUT and guarantees**, **in-app deadline reminders with startup window**, **all-tables multi-sheet Excel export**, **LLM normative kit (33 document types, per-position expansion, background queue, anonymisation and rehydration, history)**, **CLI**.
+**Changed**
+- Package version 2.2.0; `calamine` `dates` feature enabled (no new crates); additive database format. `cargo test` — **50 passed, 0 failed**; `cargo build --release` — OK.
+**Limitations**
+- MO periodicity/exam type are heuristics; PSO 60 months; no legal/medical advice. Reminders are in-app only; internship day skips weekends only. Built-in DOCX forms need profile fields filled. Live LLM needs server/network/key; tests use mock HTTP.
+
+---
+
 ## [2.1.0] — 2026-12-24 — Паритет функциональности: документы, обязательства, нормативы, аудит, LLM / Feature parity: documents, obligations, registry, audit, LLM
 
 ### Русский

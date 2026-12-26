@@ -285,3 +285,16 @@ ative/MainForm.cs | Выполнено (две перезапускаемые с
 | RUST-18 | P1 | LLM-студия: 11 провайдеров, проверка соединения, генерация, маскирование ПДн, история, DOCX | `rust/src/llm.rs`, `rust/src/ui_llm.rs` | Выполнено + 4 теста (mock HTTP) |
 | RUST-19 | P1 | Интеграция GUI (новые экраны, дашборд-счётчики, фоновые операции) и headless UI-smoke | `rust/src/app.rs`, `rust/src/main.rs` | Выполнено + 1 smoke-тест |
 | RUST-20 | P1 | Двуязычные документы v2.1.0, релизный zip, GitHub Release `v2.1.0` | `rust/README.md`, `CHANGELOG.md`, `docs/RELEASES/v2.1.0.md`, проектные `*.md` | Выполнено |
+
+### Автоматизация СИЗ, МО/ПСО, СОУТ, шаблонов и нормокомплекта (v2.2.0, 2026-12-26)
+
+| ID | Приоритет | Задача | Файлы | Статус |
+|---|---|---|---|---|
+| RUST-21 | P0 | Импорт `Exel.xlsm` (СПИСОК + ДАННЫЕ) с обновлением/заменой без изменения источника | `rust/src/excel_import.rs` | Выполнено |
+| RUST-22 | P0 | Встроенные обезличенные DOCX-бланки (8), полный контекст тегов, пакетная генерация 1:1 с макросом | `rust/assets/templates/`, `builtin_templates.rs`, `tags.rs`, `docgen.rs` | Выполнено |
+| RUST-23 | P0 | Движок и экран СИЗ: приход/выдача/возврат/списание, остатки, сроки | `rust/src/ppe.rs`, `ui_ppe.rs` | Выполнено |
+| RUST-24 | P0 | Контроль МО/ПСО и СОУТ, направления и отметки осмотров, журнал | `rust/src/medical.rs`, `sout.rs`, `ui_health.rs` | Выполнено |
+| RUST-25 | P1 | Напоминания о сроках (раздел + окно при запуске) | `rust/src/reminders.rs`, `ui_health.rs` | Выполнено |
+| RUST-26 | P1 | Многолистовой Excel-экспорт всех таблиц и реестров | `rust/src/xlsx_io.rs` | Выполнено |
+| RUST-27 | P1 | LLM «Нормокомплект» (33 вида, очередь, прогресс/стоп, маскирование, журнал) | `rust/src/normative_kit.rs`, `ui_norm_kit.rs` | Выполнено |
+| RUST-28 | P2 | CLI, тесты (50 passed), release EXE/ZIP, документация RU+EN, GitHub Release v2.2.0 | `rust/src/cli.rs`, `README`, `CHANGELOG`, `docs/RELEASES/v2.2.0.md` | Выполнено |
