@@ -43,6 +43,7 @@ pub struct LlmUi {
     pub last_pii: Option<PiiContext>,
     pub last_rehydrated: usize,
     pub history_search: String,
+    pub norm: crate::ui_norm_kit::NormKitUi,
 }
 
 impl Default for LlmUi {
@@ -57,6 +58,7 @@ impl Default for LlmUi {
             last_prompt: String::new(), last_error: String::new(), last_doc_type: String::new(), last_tab_id: String::new(),
             last_row_id: String::new(), last_row_name: String::new(), last_entity_id: String::new(), last_anonymize: false, last_pii: None, last_rehydrated: 0,
             history_search: String::new(),
+            norm: Default::default(),
         }
     }
 }
@@ -89,7 +91,7 @@ impl OtApp {
         self.llm_ui.initialized = true;
     }
 
-    fn llm_cfg_from_ui(&self) -> Obj {
+    pub(crate) fn llm_cfg_from_ui(&self) -> Obj {
         let mut m = Map::new();
         let pid = if self.llm_ui.provider_id.is_empty() { "ollama".to_string() } else { self.llm_ui.provider_id.clone() };
         let preset = llm::preset(&pid);
@@ -220,7 +222,7 @@ impl OtApp {
         ui.label("Генерация документов через Ollama / OpenAI-совместимые API (а также Anthropic и Gemini). Для облачных API ПДн маскируются по умолчанию.");
         ui.separator();
         ui.horizontal(|ui| {
-            for (k, label) in [("generate", "Генерация"), ("settings", "Настройки"), ("history", "История")] {
+            for (k, label) in [("generate", "Генерация"), ("normative", "Нормокомплект"), ("settings", "Настройки"), ("history", "История")] {
                 if ui.selectable_label(self.llm_ui.sub == k, label).clicked() { self.llm_ui.sub = k.to_string(); }
             }
         });
@@ -228,6 +230,7 @@ impl OtApp {
         match self.llm_ui.sub.as_str() {
             "settings" => self.ui_llm_settings(ui),
             "history" => self.ui_llm_history(ui),
+            "normative" => self.ui_llm_normative(ui),
             _ => self.ui_llm_generate(ui),
         }
     }

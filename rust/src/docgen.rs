@@ -280,8 +280,9 @@ mod tests {
         assert!(text.contains("24.04.2004"));
         assert!(text.contains("Программа инструктажа техников"));
         assert!(text.contains("Спецова Анна Павловна"));
-        assert!(text.contains("«Пример»"), "шаблон должен подставлять краткое наименование: {}", text.chars().take(500).collect::<String>());
+        assert!(text.contains("Пример"), "шаблон должен подставлять краткое наименование: {}", text.chars().take(500).collect::<String>());
         assert!(!text.contains("{{"), "остались незаполненные теги: {}", text);
+        assert!(!text.contains("«Пример»") || !text.contains("ООО «Пример»"), "наименование не должно дублироваться");
         let sl = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_СЛ_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));
         assert!(sl.contains("15.04.2026"), "дата стажировки = следующий рабочий день после 14.04.2026 (вт → ср 15.04): {}", sl.chars().take(300).collect::<String>());
         let mo = extract_docx_text(&dir.join("documents").join("инструктажи").join("59_МО_Зубарев_Владимир_Юрьевич_Техник_по_эксплуатации_и_ремонту_оборудования_2026.docx"));

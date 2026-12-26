@@ -12,10 +12,15 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Screen {
     Dashboard,
+    Reminders,
     Deadlines,
     Obligations,
     Readiness,
     Organizations,
+    Ppe,
+    Med,
+    Sout,
+    DocGen,
     Module(String), // module id
     Templates,
     GeneratedDocs,
@@ -43,6 +48,11 @@ pub struct OtApp {
     pub(crate) norm_ui: crate::ui_normatives::NormativesUi,
     pub(crate) audit_ui: crate::ui_audit::AuditUi,
     pub(crate) llm_ui: crate::ui_llm::LlmUi,
+    pub(crate) ppe_ui: crate::ui_ppe::PpeUi,
+    pub(crate) health_ui: crate::ui_health::HealthUi,
+    pub(crate) docgen_ui: crate::ui_docgen::DocgenUi,
+    pub(crate) reminders_popup_checked: bool,
+    pub(crate) reminders_popup_open: bool,
 }
 
 #[derive(Default, Clone)]
@@ -94,6 +104,11 @@ impl OtApp {
             norm_ui: Default::default(),
             audit_ui: Default::default(),
             llm_ui: Default::default(),
+            ppe_ui: Default::default(),
+            health_ui: Default::default(),
+            docgen_ui: Default::default(),
+            reminders_popup_checked: false,
+            reminders_popup_open: false,
         }
     }
 
@@ -104,12 +119,17 @@ impl OtApp {
     }
 
     fn org_name(&self) -> String {
+        let n = self.org_short_name();
+        if n.trim().is_empty() { "Организация не выбрана".into() } else { n }
+    }
+
+    pub(crate) fn org_short_name(&self) -> String {
         let p = self.active_profile();
         let s = model::s(p.get("shortName"));
         if !s.trim().is_empty() { return s; }
         let f = model::s(p.get("fullName"));
         if !f.trim().is_empty() { return f; }
-        "Организация не выбрана".into()
+        String::new()
     }
 
     pub(crate) fn set_status(&mut self, msg: impl Into<String>) { self.status = msg.into(); }
@@ -158,7 +178,7 @@ impl OtApp {
         }
     }
 
-    fn open_edit_row(&mut self, row: Obj) {
+    pub(crate) fn open_edit_row(&mut self, row: Obj) {
         if let Some(tab) = self.current_tab() {
             self.edit_tab_id = model::s(tab.get("id"));
             self.edit_row = Some(row);
@@ -343,6 +363,11 @@ impl OtApp {
 }
 impl OtApp {
     pub(crate) fn ui_root(&mut self, ctx: &egui::Context) {
+        let rem_urgent = self.active_entity().map(|e| {
+            let r = crate::reminders::collect_reminders(&e, &self.store.catalog, dates::today());
+            let (o, s, _) = crate::reminders::counts(&r);
+            o + s
+        }).unwrap_or(0);
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("ОТ-База");
@@ -388,21 +413,31 @@ impl OtApp {
             ui.heading("Разделы");
             ui.separator();
             if ui.selectable_label(self.screen == Screen::Dashboard, "🏠 Главная").clicked() { self.screen = Screen::Dashboard; }
+            if ui.selectable_label(self.screen == Screen::Reminders, format!("🔔 Напоминания ({})", rem_urgent)).clicked() { self.screen = Screen::Reminders; }
             if ui.selectable_label(self.screen == Screen::Deadlines, "⏱ Контроль сроков").clicked() { self.screen = Screen::Deadlines; }
             if ui.selectable_label(self.screen == Screen::Obligations, "📋 Обязательства").clicked() { self.screen = Screen::Obligations; }
             if ui.selectable_label(self.screen == Screen::Readiness, "✅ Готовность к проверке").clicked() { self.screen = Screen::Readiness; }
-            if ui.selectable_label(self.screen == Screen::Normatives, "📚 Нормативная база").clicked() { self.screen = Screen::Normatives; }
-            if ui.selectable_label(self.screen == Screen::Organizations, "🏢 Организации").clicked() { self.screen = Screen::Organizations; }
+            ui.separator();
+            ui.label("СИЗ, медосмотры, СОУТ");
+            if ui.selectable_label(self.screen == Screen::Ppe, "🦺 СИЗ: приём, учёт, выдача").clicked() { self.screen = Screen::Ppe; }
+            if ui.selectable_label(self.screen == Screen::Med, "🩺 Медосмотры и МО").clicked() { self.screen = Screen::Med; }
+            if ui.selectable_label(self.screen == Screen::Sout, "📊 СОУТ и гарантии").clicked() { self.screen = Screen::Sout; }
+            if ui.selectable_label(self.screen == Screen::DocGen, "📦 Пакетная генерация документов").clicked() { self.screen = Screen::DocGen; }
+            ui.separator();
+            ui.label("Документы и контроль");
             if ui.selectable_label(self.screen == Screen::Templates, "📄 Шаблоны").clicked() { self.screen = Screen::Templates; }
             if ui.selectable_label(self.screen == Screen::GeneratedDocs, "📁 Документы").clicked() { self.screen = Screen::GeneratedDocs; }
+            if ui.selectable_label(self.screen == Screen::Normatives, "📚 Нормативная база").clicked() { self.screen = Screen::Normatives; }
             if ui.selectable_label(self.screen == Screen::AuditLog, "🕘 Журнал изменений").clicked() { self.screen = Screen::AuditLog; }
             if ui.selectable_label(self.screen == Screen::LlmStudio, "🤖 LLM-студия").clicked() { self.screen = Screen::LlmStudio; }
+            if ui.selectable_label(self.screen == Screen::Organizations, "🏢 Организации").clicked() { self.screen = Screen::Organizations; }
             if ui.selectable_label(self.screen == Screen::Settings, "⚙ Профиль / настройки").clicked() { self.screen = Screen::Settings; }
             ui.separator();
-            ui.label("Модули");
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label("Модули (таблицы)");
+            egui::ScrollArea::vertical().max_height(190.0).id_salt("nav_modules_scroll").show(ui, |ui| {
                 let modules = self.store.catalog.modules.clone();
                 for m in &modules {
+                    if matches!(m.id.as_str(), "ppe" | "medical" | "sout") { continue; }
                     let selected = matches!(&self.screen, Screen::Module(id) if id == &m.id);
                     let label = if m.base { format!("• {}", m.title) } else { m.title.clone() };
                     if ui.selectable_label(selected, label).clicked() {
@@ -412,15 +447,25 @@ impl OtApp {
                     }
                 }
             });
+            ui.separator();
+            ui.label("Данные и Excel");
+            if ui.button("📥 Импорт Exel.xlsm").clicked() { self.import_excel_workbook(); }
+            if ui.button("📊 Экспорт всех таблиц в Excel").clicked() { self.export_all_xlsx(); }
+            if ui.button("📂 Папка данных").clicked() { let _ = open::that(&self.store.data_root); }
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
             match self.screen.clone() {
                 Screen::Dashboard => self.ui_dashboard(ui),
+                Screen::Reminders => self.ui_reminders(ui),
                 Screen::Deadlines => self.ui_deadlines(ui),
                 Screen::Obligations => self.ui_obligations(ui),
                 Screen::Readiness => self.ui_readiness(ui),
                 Screen::Organizations => self.ui_organizations(ui),
+                Screen::Ppe => self.ui_ppe(ui),
+                Screen::Med => self.ui_med(ui),
+                Screen::Sout => self.ui_sout(ui),
+                Screen::DocGen => self.ui_docgen(ui),
                 Screen::Module(module_id) => self.ui_module(ui, &module_id),
                 Screen::Templates => self.ui_templates_full(ui),
                 Screen::GeneratedDocs => self.ui_generated_docs_full(ui),
@@ -433,11 +478,13 @@ impl OtApp {
 
         self.ui_edit_row_window(ctx);
         self.ui_confirm_delete(ctx);
+        self.ui_reminders_popup(ctx);
     }
 }
 
 impl eframe::App for OtApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_normative_batch(ctx);
         self.ui_root(ctx);
     }
 }
@@ -470,9 +517,8 @@ impl OtApp {
         ui.add_space(10.0);
         ui.label("Быстрый переход:");
         ui.horizontal_wrapped(|ui| {
-            let mods = self.store.catalog.modules.clone();
-            for m in mods.iter().take(10) {
-                if ui.button(&m.title).clicked() { self.screen = Screen::Module(m.id.clone()); }
+            for (label, scr) in [("СИЗ: учёт и выдача", Screen::Ppe), ("Медосмотры и МО", Screen::Med), ("СОУТ и гарантии", Screen::Sout), ("Напоминания", Screen::Reminders), ("Пакетная генерация", Screen::DocGen), ("Шаблоны", Screen::Templates), ("Сотрудники (таблица)", Screen::Module("employees".into())), ("Штатное расписание", Screen::Module("staffing".into())), ("LLM-студия", Screen::LlmStudio)] {
+                if ui.button(label).clicked() { self.screen = scr; }
             }
         });
 
@@ -707,24 +753,45 @@ impl OtApp {
         let ent = match self.active_entity() { Some(e) => e, None => { ui.label("Нет активной организации."); return; } };
         let mut profile = model::obj(ent.get("profile"));
         let mut changed = false;
-        egui::Grid::new("profile_grid").num_columns(2).show(ui, |ui| {
-            changed |= edit_profile_field(ui, "Краткое название", &mut profile, "shortName");
-            changed |= edit_profile_field(ui, "Полное название", &mut profile, "fullName");
-            changed |= edit_profile_field(ui, "ИНН", &mut profile, "inn");
-            changed |= edit_profile_field(ui, "КПП", &mut profile, "kpp");
-            changed |= edit_profile_field(ui, "ОГРН", &mut profile, "ogrn");
-            changed |= edit_profile_field(ui, "ОКПО", &mut profile, "okpo");
-            changed |= edit_profile_field(ui, "ОКВЭД", &mut profile, "okved");
-            changed |= edit_profile_field(ui, "Адрес", &mut profile, "legalAddress");
-            changed |= edit_profile_field(ui, "Email", &mut profile, "email");
-            changed |= edit_profile_field(ui, "Телефон", &mut profile, "phone");
-            changed |= edit_profile_field(ui, "Руководитель", &mut profile, "directorFio");
-            changed |= edit_profile_field(ui, "Банк", &mut profile, "bankDetails");
+        egui::ScrollArea::vertical().id_salt("profile_scroll").show(ui, |ui| {
+            ui.strong("Реквизиты и подписанты");
+            egui::Grid::new("profile_grid").num_columns(2).striped(true).show(ui, |ui| {
+                changed |= edit_profile_field(ui, "Краткое название", &mut profile, "shortName");
+                changed |= edit_profile_field(ui, "Полное название", &mut profile, "fullName");
+                changed |= edit_profile_field(ui, "ИНН", &mut profile, "inn");
+                changed |= edit_profile_field(ui, "КПП", &mut profile, "kpp");
+                changed |= edit_profile_field(ui, "ОГРН", &mut profile, "ogrn");
+                changed |= edit_profile_field(ui, "ОКПО", &mut profile, "okpo");
+                changed |= edit_profile_field(ui, "ОКВЭД", &mut profile, "okved");
+                changed |= edit_profile_field(ui, "Юридический адрес", &mut profile, "legalAddress");
+                changed |= edit_profile_field(ui, "Город (для шаблонов)", &mut profile, "city");
+                changed |= edit_profile_field(ui, "Email", &mut profile, "email");
+                changed |= edit_profile_field(ui, "Телефон", &mut profile, "phone");
+                changed |= edit_profile_field(ui, "Руководитель (ФИО полностью)", &mut profile, "directorFio");
+                changed |= edit_profile_field(ui, "Должность руководителя", &mut profile, "directorPosition");
+                changed |= edit_profile_field(ui, "Руководитель кратко (необяз.)", &mut profile, "directorShortFio");
+                changed |= edit_profile_field(ui, "Специалист по ОТ (ФИО полностью)", &mut profile, "otSpecialistFio");
+                changed |= edit_profile_field(ui, "Должность специалиста по ОТ", &mut profile, "otSpecialistPosition");
+                changed |= edit_profile_field(ui, "Специалист по ОТ кратко (необяз.)", &mut profile, "otSpecialistShortFio");
+                changed |= edit_profile_field(ui, "Медицинская организация (для направлений)", &mut profile, "medicalOrg");
+                changed |= edit_profile_field(ui, "Адрес медорганизации", &mut profile, "medicalOrgAddress");
+                changed |= edit_profile_field(ui, "Условия оплаты медосмотра", &mut profile, "medicalPaymentTerms");
+                changed |= edit_profile_field(ui, "Банковские реквизиты", &mut profile, "bankDetails");
+            });
+            ui.add_space(4.0);
+            ui.label("Поля «Город», «Должность руководителя», ФИО и должность специалиста по ОТ, медорганизация и условия оплаты подставляются во встроенные шаблоны (Вводный, СЛ, МО, ПСО). Краткие ФИО можно не заполнять — они выводятся из полных (например, «Кириллов П.М.»). Встроенные шаблоны обезличены: персональные данные в них заменены тегами.");
         });
-        if changed { let p = profile.clone(); let _ = self.store.update_active_entity(|ent| { ent.insert("profile".into(), Value::Object(p)); crate::audit::append_audit(ent, "update", "", "", "", "", "Изменён профиль организации", vec![]); }); }
+        if changed {
+            let p = profile.clone();
+            let _ = self.store.update_active_entity(|ent| {
+                ent.insert("profile".into(), Value::Object(p));
+                crate::audit::append_audit(ent, "update", "", "", "", "", "Изменён профиль организации", vec![]);
+            });
+        }
         ui.separator();
-        ui.label("ОТ-База (Rust/egui) — автономная база по охране труда.");
+        ui.label("ОТ-База (Rust/egui) — автономная база по охране труда. Без LLM приложение работает офлайн: учёт, напоминания, шаблоны DOCX, Excel.");
         ui.label(format!("Файл базы: {}", self.store.db_path.display()));
+        ui.label(format!("Папка данных: {}", self.store.data_root.display()));
     }
 
     fn ui_edit_row_window(&mut self, ctx: &egui::Context) {
@@ -874,8 +941,9 @@ mod ui_smoke_tests {
             app.llm_ui.last_doc_type = "Инструкция".into();
         }
         let screens = [
-            Screen::Dashboard, Screen::Deadlines, Screen::Obligations, Screen::Readiness, Screen::Organizations,
-            Screen::Module("staffing".into()), Screen::Templates, Screen::GeneratedDocs, Screen::Normatives,
+            Screen::Dashboard, Screen::Reminders, Screen::Deadlines, Screen::Obligations, Screen::Readiness, Screen::Organizations,
+            Screen::Ppe, Screen::Med, Screen::Sout, Screen::DocGen,
+            Screen::Module("staffing".into()), Screen::Module("employees".into()), Screen::Templates, Screen::GeneratedDocs, Screen::Normatives,
             Screen::AuditLog, Screen::LlmStudio, Screen::Settings,
         ];
         let ctx = egui::Context::default();
@@ -890,7 +958,7 @@ mod ui_smoke_tests {
             let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
         }
         app.screen = Screen::LlmStudio;
-        for sub in ["settings", "history", "generate"] {
+        for sub in ["settings", "history", "generate", "normative"] {
             app.llm_ui.sub = sub.into();
             let _ = ctx.run(egui::RawInput::default(), |ctx| { app.ui_root(ctx); });
         }

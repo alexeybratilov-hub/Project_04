@@ -147,6 +147,10 @@ impl OtApp {
 
     fn save_template_form(&mut self) {
         let f = self.tpl_ui.form.clone();
+        if f.built_in_id.starts_with("builtin_") && f.template_type == "docx" && f.storage_file.is_empty() {
+            self.set_status("Встроенный DOCX-бланк защищён от изменения. Для собственного бланка используйте «Импорт .docx-шаблона…».");
+            return;
+        }
         if f.name.trim().is_empty() { self.set_status("Укажите название шаблона"); return; }
         let target_id = if f.is_new || f.id.is_empty() { format!("tpl_{}", uuid::Uuid::new_v4().simple()) } else { f.id.clone() };
         let res = self.store.update_active_entity(|ent| {
@@ -366,7 +370,8 @@ impl OtApp {
                     ui.horizontal(|ui| {
                         if ui.small_button("Открыть").clicked() { select_id = Some(id.clone()); }
                         if !builtin && ui.small_button("Удалить").clicked() { delete_id = Some(id.clone()); }
-                        if builtin { ui.label("встроенный"); }
+                        if builtin && model::s(t.get("builtinDocx")) == "true" { ui.label("встроенный обезличенный бланк"); }
+                        else if builtin { ui.label("встроенный"); }
                     });
                     ui.end_row();
                 }
@@ -403,7 +408,9 @@ impl OtApp {
         });
         if f_is_docx {
             ui.separator();
-            ui.label(format!("Файл: {}", self.tpl_ui.form.storage_file));
+            if self.tpl_ui.form.built_in_id.starts_with("builtin_") && self.tpl_ui.form.storage_file.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(160, 90, 0), "Встроенный обезличенный DOCX-бланк: можно выбрать запись и сформировать документ; текст бланка не изменяется. Для своего бланка импортируйте .docx.");
+            } else { ui.label(format!("Файл: {}", self.tpl_ui.form.storage_file)); }
             ui.label(format!("Обнаруженные теги ({}): {}", self.tpl_ui.form.detected_tags.len(), if self.tpl_ui.form.detected_tags.is_empty() { "—".into() } else { self.tpl_ui.form.detected_tags.iter().map(|t| format!("{{{}}}", t)).collect::<Vec<_>>().join(", ") }));
             if !self.tpl_ui.form.content.is_empty() {
                 ui.label("Предпросмотр текста шаблона:");

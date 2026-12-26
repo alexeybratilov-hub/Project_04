@@ -120,6 +120,17 @@ impl Store {
         self.save()
     }
 
+    /// Обновить конкретную организацию по id (для фоновых задач, пока пользователь мог переключить активную).
+    pub fn update_entity<F: FnOnce(&mut Obj)>(&mut self, entity_id: &str, f: F) -> Result<()> {
+        let idx = self.find_entity_index(entity_id).with_context(|| format!("организация {} не найдена", entity_id))?;
+        let catalog = self.catalog.clone();
+        let ent = self.entities_mut().get_mut(idx).unwrap().as_object_mut().unwrap();
+        ensure_entity_shape(ent, &catalog);
+        f(ent);
+        ensure_module_tabs(ent, &catalog);
+        self.save()
+    }
+
     pub fn create_organization(&mut self, short_name: &str, full_name: &str) -> Result<String> {
         let name = if short_name.trim().is_empty() { "Новая организация" } else { short_name.trim() };
         let full = if full_name.trim().is_empty() { name } else { full_name.trim() };
