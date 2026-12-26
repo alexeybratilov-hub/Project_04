@@ -214,7 +214,7 @@ impl OtApp {
                 let label = ppe::kind_label(&self.ppe_ui.move_kind);
                 egui::ComboBox::from_id_salt("ppe_move_kind").width(220.0).selected_text(label).show_ui(ui, |ui| {
                     for (k, l) in [("receipt", "Приход (на склад)"), ("issue", "Выдача сотруднику"), ("return", "Возврат от сотрудника"), ("writeoff", "Списание (износ/утрата у сотрудника)")] {
-                        if ui.selectable_label(self.ppe_ui.move_kind == k, l).clicked() { self.ppe_ui.move_kind = k.to_string(); }
+                        if ui.selectable_label(self.ppe_ui.move_kind == k, l).clicked() { self.ppe_ui.move_kind = k.to_string(); self.ppe_ui.move_error.clear(); }
                     }
                 });
                 ui.end_row();
@@ -225,7 +225,7 @@ impl OtApp {
                     for it in &items {
                         let id = model::s(it.get("id"));
                         let name = format!("{} ({})", model::s(it.get("name")), model::s(it.get("unit")));
-                        if ui.selectable_label(self.ppe_ui.move_item_id == id, name).clicked() { self.ppe_ui.move_item_id = id; }
+                        if ui.selectable_label(self.ppe_ui.move_item_id == id, name).clicked() { self.ppe_ui.move_item_id = id; self.ppe_ui.move_error.clear(); }
                     }
                 });
                 ui.end_row();
@@ -234,7 +234,7 @@ impl OtApp {
                     let cur_emp = emps.iter().find(|(id, _)| *id == self.ppe_ui.move_employee_id).map(|(_, n)| n.clone()).unwrap_or_else(|| "— выберите сотрудника —".into());
                     egui::ComboBox::from_id_salt("ppe_move_emp").width(460.0).selected_text(cur_emp).show_ui(ui, |ui| {
                         for (id, name) in &emps {
-                            if ui.selectable_label(*id == self.ppe_ui.move_employee_id, name).clicked() { self.ppe_ui.move_employee_id = id.clone(); }
+                            if ui.selectable_label(*id == self.ppe_ui.move_employee_id, name).clicked() { self.ppe_ui.move_employee_id = id.clone(); self.ppe_ui.move_error.clear(); }
                         }
                     });
                     ui.end_row();

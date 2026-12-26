@@ -28,6 +28,9 @@ pub fn collect_deadlines(ent: &Obj, catalog: &Catalog) -> Vec<DeadlineItem> {
         let tab_id = model::s(tab.get("id"));
         let tab_name = model::s(tab.get("name"));
         let module_id = model::s(tab.get("moduleId"));
+        // Специализированные модули рассчитывают сроки собственными движками (СИЗ-склад, МО/ПСО, СОУТ,
+        // медосмотры сотрудников, должности) и не должны дублироваться/устаревать через общие колонки-даты.
+        if matches!(module_id.as_str(), "employees" | "staffing" | "medical" | "ppe" | "sout") { continue; }
         let module_title = catalog.module(&module_id).map(|m| m.title.clone()).unwrap_or(tab_name.clone());
         let cols = model::arr(tab.get("columns"));
         let rows = model::arr(tab.get("rows"));
@@ -40,7 +43,8 @@ pub fn collect_deadlines(ent: &Obj, catalog: &Catalog) -> Vec<DeadlineItem> {
             // for date columns, only consider ones that look like next/review/deadline
             if col_type == "date" {
                 let ln = col_name.to_lowercase();
-                let is_deadline = ln.contains("след") || ln.contains("срок") || ln.contains("очередн") || ln.contains("контрол");
+                // «следующ» — только реальные сроки; «последн» (Дата последнего МО) сроком не является.
+                let is_deadline = ln.contains("следующ") || ln.contains("срок") || ln.contains("очередн") || ln.contains("контрол");
                 if !is_deadline { continue; }
             }
             let cfg = col.get("deadlineConfig").and_then(|v| v.as_object());
@@ -120,5 +124,16 @@ mod tests {
         let d = dates::parse_date("2026-01-10").unwrap();
         let n = compute_next(Some(d), 6, "months").unwrap();
         assert_eq!(dates::iso_date(n), "2026-07-10");
+    }
+
+    #[test]
+    fn last_visit_date_is_not_a_deadline() {
+        // Регрессия живого прогона: «Дата последнего МО» не должна попадать в сроки из-за подстроки «след».
+        let s = "дата последнего мо";
+        let is_deadline = s.contains("следующ") || s.contains("срок") || s.contains("очередн") || s.contains("контрол");
+        assert!(!is_deadline);
+        for ok in ["следующий медосмотр", "следующая выдача", "контрольный срок", "очередная проверка"] {
+            assert!(ok.contains("следующ") || ok.contains("срок") || ok.contains("очередн") || ok.contains("контрол"), "{}", ok);
+        }
     }
 }

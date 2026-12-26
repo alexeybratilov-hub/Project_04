@@ -115,7 +115,7 @@ impl OtApp {
             if q.is_empty() { return true; }
             format!("{} {} {} {} {}", model::s(r.get("emp_fio")), model::s(r.get("emp_position")), model::s(r.get("emp_dept")), model::s(r.get("emp_mo_type")), model::s(r.get("emp_pso"))).to_lowercase().contains(&q)
         }).collect();
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::both().max_height(360.0).auto_shrink([false, false]).id_salt("docgen_scroll").show(ui, |ui| {
             egui::Grid::new("docgen_grid").striped(true).min_col_width(45.0).show(ui, |ui| {
                 for h in ["ГЕНЕРАЦИЯ", "№", "ФИО", "Должность", "Подразделение", "Дата приёма", "Стаж", "Вид МО", "ПСО", "Дата инструктажа", "Действие"] { ui.strong(h); }
                 ui.end_row();

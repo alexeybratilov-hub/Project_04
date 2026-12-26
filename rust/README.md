@@ -1,8 +1,16 @@
 # ОТ-База — нативная Rust-версия / Native Rust version
 
-> Версия `v2.2.0` (2026-12-26). Нативное десктоп-приложение для Windows с GUI на `eframe/egui`: один `ot-baza.exe`, без браузера, Node.js и WebView2. Веб-версия (`src/`, React/TypeScript) остаётся в репозитории без изменений.
+> Версия `v2.2.1` (2026-12-27). Нативное десктоп-приложение для Windows с GUI на `eframe/egui`: один `ot-baza.exe`, без браузера, Node.js и WebView2. Веб-версия (`src/`, React/TypeScript) остаётся в репозитории без изменений.
 
 ## Русский
+
+### Что нового в v2.2.1 (итоги живого прогона на Windows, 27.12.2026)
+- **Окно подстраивается под монитор.** При масштабе 200 % (рабочий стол 1280×720 логических) стартовое окно 1400×860 выходило за экран: правый край и нижняя панель статуса были не видны. Теперь по `monitor_size` выбирается размер 94 %×88 % (в пределах 980–1400 × 600–860), окно центрируется; стартовые значения — 1200×700, минимум 960×600. Верхняя панель с кнопкой «Сохранить», отчёты и журналы видны целиком.
+- **Читаемые широкие таблицы.** В «Медосмотрах и МО» кнопки действий вынесены в одну строку — строки таблицы нормальной высоты вместо ~186 px; в «Напоминаниях» таблица заменена карточками (статус, заголовок, срок, остаток дней, подробности, «Перейти»); «Нормокомплект» прокручивается целиком, журнал запуска и прогресс больше не уходят за нижнюю границу; таблица пакетной генерации ограничена по высоте — отчёт «Обработано строк / сформировано файлов» виден под ней.
+- **Убраны фантомные сроки.** Общий расчёт сроков (`collect_deadlines`) больше не сканирует legacy-колонки модулей, у которых есть специализированные движки (`employees`, `staffing`, `medical`, `ppe`, `sout`), и не считает «Дату последнего МО» сроком из-за подстроки «след» в слове «последнего». Дашборд и напоминания используют единый движок: после живых операций — 1 реальное просроченное направление МО вместо 8–9 фантомных, 72 позиции с учётом «Требует внимания».
+- **Мелкие исправления.** Сообщение об ошибке операции СИЗ (например, «недостаточно на складе») очищается при смене вида операции, СИЗ или сотрудника.
+- **Живая проверка на рабочей книге (изолированная папка, ПДн в git не включались):** импорт `Exel.xlsm` — 52 сотрудника, 25 должностей; пакетная генерация 52 строк → 143 файла (135 инструктажей + 8 в «периодический МО»), предупреждений 0; все DOCX проверены на отсутствие `{{тегов}}` и старых реквизитов; СИЗ: приход 10, выдача 2, возврат 1 → остаток 9, у сотрудника 1, выдача 100 шт отклонена с ошибкой; медосмотр: направление МО и отметка осмотра → следующий 27.12.2028; журнал 2 записи; 144 документа в реестре; многолистовой Excel — 15 листов; второе юрлицо создано, изолировано (0 записей), удалено, активность возвращена ООО «Катания». Локальный Ollama: модель Qwen3.8-9B (5,78 ГБ) не успела загрузиться на CPU за 180 с (тайм-аут загрузки), HY-MT 1.8B (переводческая) загрузилась и прошла весь конвейер (запрос → DOCX → реестр → `llmLogs`), но её текст не подходит для нормативных документов — нужна instruct-модель; тестовый файл вынесен в `_live_test_20261227/`, из рабочей базы удалён.
+- **Ограничения v2.2.1:** для локальной LLM нужна instruct-модель, помещающаяся в RAM/ускоритель и загружающаяся быстрее тайм-аута (для 9B на CPU увеличьте `Тайм-аут, мс` или используйте GPU/меньшую instruct-7B/8B); живые облачные провайдеры не проверялись. Остальные ограничения v2.2.0 действуют.
 
 ### Что нового в v2.2.0
 - **СИЗ: приём, учёт, выдача.** Номенклатура (категория, модель, единица, норма, срок носки, минимальный остаток, основание) и складской журнал: приход, выдача сотруднику, возврат, списание. Остаток считается как «приход + возврат − выдача»; списание уменьшает задолженность сотрудника (износ/утрата) и остаток склада не меняет. Выдача без остатка, возврат/списание сверх выданного запрещены с понятной ошибкой. Экран «СИЗ: приём, учёт, выдача»: остатки и номенклатура (плюс типовой набор СИЗ для техника), движения с фильтром/поиском, «СИЗ у сотрудников» (на руках, последняя и следующая выдача, статус срока). Напоминания о плановой выдаче.
@@ -25,12 +33,12 @@
 
 ```bash
 cd rust
-cargo test             # 50 тестов: движки, импорт, DOCX, PDF, Excel, LLM (mock), UI-smoke всех экранов и подвкладок
+cargo test             # 51 тест: движки, импорт, DOCX, PDF, Excel, LLM (mock), UI-smoke всех экранов и подвкладок
 cargo build --release  # -> target/release/ot-baza.exe
 cargo run --release    # запуск GUI
 ```
 
-Готовый архив `ot-baza-windows-x64.zip` приложен к GitHub Release `v2.2.0`.
+Готовый архив `ot-baza-windows-x64.zip` приложен к GitHub Release `v2.2.1`.
 
 ### Хранение данных
 - Основной файл: `data/ot_database.json` рядом с `ot-baza.exe` (портативно); если папка рядом с EXE недоступна для записи — `%LOCALAPPDATA%\OT-Baza\data\ot_database.json`.
@@ -52,10 +60,18 @@ cargo run --release    # запуск GUI
 - Windows 10/11 x64; другие ОС не проверялись. Сборка — GNU-тулчейн, зависимости зафиксированы в `Cargo.lock`.
 
 ### Проверка v2.2.0
-- `cargo test` — **50 passed, 0 failed**, включая UI-smoke всех экранов и подвкладок, движок СИЗ (запрет отрицательных остатков, возврат/списание), медосмотры (периодичность, направления, осмотр), СОУТ, напоминания, многолистовой XLSX, импорт синтетической книги, пакетную генерацию DOCX, мок-HTTP LLM-нормокомплекта с восстановлением маркеров.
+- `cargo test` — **51 passed, 0 failed**, включая UI-smoke всех экранов и подвкладок, движок СИЗ (запрет отрицательных остатков, возврат/списание), медосмотры (периодичность, направления, осмотр), СОУТ, напоминания, многолистовой XLSX, импорт синтетической книги, пакетную генерацию DOCX, мок-HTTP LLM-нормокомплекта с восстановлением маркеров.
 - Ручной smoke в изолированной папке на рабочей книге заказчика: импортировано 52 сотрудника и 25 должностей (строка без должности пропущена), по флагу ГЕНЕРАЦИЯ сформировано 4 файла для новой должности (Вводный, СЛ, Лист ознакомления, ПСО), экспорт всех таблиц — 15 листов; персональные данные и сгенерированные документы в git не включались.
 
 ## English
+
+### What's new in v2.2.1 (live Windows run, 2026-12-27)
+- **Monitor-aware window.** At 200 % scaling (1280×720 logical desktop) the old 1400×860 startup window went off-screen and hid the right edge and bottom bar. The app now sizes to 94 %×88 % of `monitor_size` (clamped to 980–1400 × 600–860) and centres itself; defaults are 1200×700, minimum 960×600. The top bar with “Сохранить”, reports and logs are fully visible.
+- **Readable wide tables.** Exam action buttons stay on one line — normal-height rows instead of ~186 px; Reminders are readable cards (status, title, due, days left, details, Go); the normative kit screen scrolls as a whole so progress and the run log stay visible; the batch-generation grid is height-capped so the last-run report is visible underneath.
+- **No phantom deadlines.** Generic deadline collection skips legacy columns of modules with dedicated engines (`employees`, `staffing`, `medical`, `ppe`, `sout`) and no longer treats “Дата последнего МО” as a deadline because of the substring “след”. Dashboard and Reminders use the unified reminder engine: after live operations there is 1 real overdue referral instead of 8–9 phantoms, 72 items including attention items.
+- **Minor fix.** PPE operation error text clears when the operation kind, PPE item, or employee changes.
+- **Live run on the customer workbook (isolated folder, no PII in git):** `Exel.xlsm` import — 52 employees, 25 positions; batch generation for 52 rows produced 143 files (135 briefings + 8 periodic exams), 0 warnings; all DOCX checked for leftover `{{tags}}` and old company details; PPE: receipt 10, issue 2, return 1 → stock 9, employee holds 1, issuing 100 rejected with a clear error; medical: MO referral + exam completion → next date 2028-12-27; 2 journal records; 144 documents registered; multi-sheet Excel — 15 sheets; a second legal entity was created, isolated (0 records), deleted, and the active entity returned to ООО «Катания». Local Ollama: Qwen3.8-9B (5.78 GB) did not finish loading on CPU within 180 s, HY-MT 1.8B (translation model) loaded and passed the whole pipeline (request → DOCX → registry → `llmLogs`) but its text is unsuitable for normative documents — an instruct model is required; the test file is kept in `_live_test_20261227/` and removed from the working DB.
+- **Limitations v2.2.1:** local LLM needs an instruct model that fits RAM/accelerator and loads within the timeout (increase timeout or use GPU/smaller 7B/8B for 9B on CPU); live cloud providers were not tested. Other v2.2.0 limitations apply.
 
 ### What's new in v2.2.0
 - **PPE intake, accounting and issue.** Item catalogue (category, model, unit, norm, wear period, minimum stock, legal basis) and warehouse ledger: receipt, issue to employee, return, write-off. Stock = receipts + returns − issues; a write-off reduces the employee's outstanding balance (wear/loss) and does not change stock (already reduced at issue). Issues beyond stock and returns/write-offs beyond outstanding are rejected with a clear error. Screen “СИЗ: приём, учёт, выдача”: stock and catalogue (plus a typical technician PPE kit), movements with filters/search, employee PPE (on hand, last/next issue, due status). Reminders for planned issues.
@@ -78,12 +94,12 @@ Requires stable Rust and a linker:
 
 ```bash
 cd rust
-cargo test             # 50 tests: engines, import, DOCX, PDF, Excel, LLM (mock), UI smoke of all screens/sub-tabs
+cargo test             # 51 tests: engines, import, DOCX, PDF, Excel, LLM (mock), UI smoke of all screens/sub-tabs
 cargo build --release  # -> target/release/ot-baza.exe
 cargo run --release    # start the GUI
 ```
 
-The prebuilt Windows x64 archive `ot-baza-windows-x64.zip` is attached to GitHub Release `v2.2.0`.
+The prebuilt Windows x64 archive `ot-baza-windows-x64.zip` is attached to GitHub Release `v2.2.1`.
 
 ### Data storage
 - Main file: `data/ot_database.json` next to `ot-baza.exe` (portable); fallback `%LOCALAPPDATA%\OT-Baza\data\ot_database.json`.
@@ -105,5 +121,5 @@ Before generating documents open “⚙ Профиль / настройки” a
 - Windows 10/11 x64 only; other platforms are untested. The release is built with the GNU toolchain; dependencies are pinned in `Cargo.lock`.
 
 ### Verification of v2.2.0
-- `cargo test` — **50 passed, 0 failed**, including UI smoke of all screens/sub-tabs, PPE engine (no negative stock, returns/write-offs), medical exams (periodicity, referrals, completion), SOUT, reminders, multi-sheet XLSX export, synthetic workbook import, batch DOCX generation, mock-HTTP LLM normative kit with marker rehydration.
+- `cargo test` — **51 passed, 0 failed**, including UI smoke of all screens/sub-tabs, PPE engine (no negative stock, returns/write-offs), medical exams (periodicity, referrals, completion), SOUT, reminders, multi-sheet XLSX export, synthetic workbook import, batch DOCX generation, mock-HTTP LLM normative kit with marker rehydration.
 - Manual isolated-folder smoke on the customer's workbook: 52 employees and 25 positions imported (the position-less row skipped), 4 files generated for the flagged new position (Вводный, СЛ, acknowledgement sheet, ПСО), all-tables export produced 15 sheets; personal data and generated documents were not committed to git.

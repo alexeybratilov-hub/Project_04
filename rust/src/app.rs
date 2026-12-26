@@ -67,7 +67,7 @@ struct OrgForm {
 }
 
 impl OtApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let catalog = Catalog::load_embedded();
         let store = match Store::open(catalog.clone()) {
             Ok(s) => s,
@@ -82,6 +82,17 @@ impl OtApp {
                 }
             }
         };
+        // Подгоняем окно под доступный монитор (важно при масштабе 150–200 %: фиксированные 1400×860
+        // оказываются больше рабочего стола и нижние панели/отчёт оказываются за экраном).
+        if let Some(mon) = cc.egui_ctx.input(|i| i.viewport().monitor_size) {
+            if mon.x > 1.0 && mon.y > 1.0 {
+                let w = (mon.x * 0.94).clamp(980.0, 1400.0);
+                let h = (mon.y * 0.88).clamp(600.0, 860.0);
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(960.0, 600.0)));
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+                if let Some(cmd) = egui::ViewportCommand::center_on_screen(&cc.egui_ctx) { cc.egui_ctx.send_viewport_cmd(cmd); }
+            }
+        }
         Self::from_store(store)
     }
 
@@ -502,9 +513,8 @@ impl OtApp {
         ui.horizontal(|ui| {
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Модулей"); ui.heading(format!("{}", modules_count)); }); });
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Записей всего"); ui.heading(format!("{}", total_rows)); }); });
-            let deadlines = obligations::collect_deadlines(&ent, &self.store.catalog);
-            let overdue = deadlines.iter().filter(|d| d.status == "overdue").count();
-            let soon = deadlines.iter().filter(|d| d.status == "soon").count();
+            let reminders = crate::reminders::collect_reminders(&ent, &self.store.catalog, dates::today());
+            let (overdue, soon, _) = crate::reminders::counts(&reminders);
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Просрочено"); ui.colored_label(egui::Color32::RED, format!("{}", overdue)); }); });
             ui.group(|ui| { ui.vertical(|ui| { ui.label("Скоро срок"); ui.colored_label(egui::Color32::from_rgb(200,120,0), format!("{}", soon)); }); });
             let obs = model::arr(ent.get("employeeObligations"));
@@ -524,22 +534,21 @@ impl OtApp {
 
         ui.add_space(10.0);
         ui.separator();
-        ui.label("Ближайшие сроки:");
+        ui.label("Ближайшие сроки и напоминания:");
         let ent2 = self.active_entity().unwrap_or_default();
-        let deadlines = obligations::collect_deadlines(&ent2, &self.store.catalog);
-        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-            for d in deadlines.iter().take(12) {
-                let color = match d.status.as_str() { "overdue" => egui::Color32::RED, "soon" => egui::Color32::from_rgb(200,120,0), _ => egui::Color32::DARK_GREEN };
-                ui.horizontal(|ui| {
-                    ui.colored_label(color, match d.status.as_str() { "overdue" => "ПРОСРОЧЕНО", "soon" => "СКОРО", "ok" => "ОК", _ => "—" });
-                    ui.label(&d.module_title);
-                    ui.label("—");
-                    ui.label(&d.row_name);
-                    ui.label(format!("({})", d.column_name));
-                    if let Some(nd) = d.next_date { ui.label(format!("до {}", dates::fmt_date(nd))); }
+        let reminders = crate::reminders::collect_reminders(&ent2, &self.store.catalog, dates::today());
+        egui::ScrollArea::vertical().max_height(260.0).id_salt("dashboard_reminders").show(ui, |ui| {
+            for r in reminders.iter().take(12) {
+                let color = match r.status.as_str() { "overdue" => egui::Color32::RED, "soon" => egui::Color32::from_rgb(200,120,0), _ => egui::Color32::from_rgb(160,80,0) };
+                let status = match r.status.as_str() { "overdue" => "ПРОСРОЧЕНО", "soon" => "СКОРО", _ => "ВНИМАНИЕ" };
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(color, status);
+                    ui.strong(&r.title);
+                    if let Some(due) = r.due { ui.label(format!("до {}", dates::fmt_date(due))); }
+                    if let Some(d) = r.days_left { ui.colored_label(color, if d < 0 { format!("(просрочено на {} дн.)", -d) } else { format!("(осталось {} дн.)", d) }); }
                 });
             }
-            if deadlines.is_empty() { ui.label("Нет данных по срокам. Заполните даты в модулях."); }
+            if reminders.is_empty() { ui.label("Нет напоминаний. Заполните сроки в разделах СИЗ, медосмотров, СОУТ или даты в таблицах."); }
         });
     }
 

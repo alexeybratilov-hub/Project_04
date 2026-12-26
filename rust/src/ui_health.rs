@@ -127,7 +127,7 @@ impl OtApp {
                     ui.label(r.pso_date.map(dates::fmt_date).unwrap_or_default());
                     ui.label(r.pso_next.map(dates::fmt_date).unwrap_or_default());
                     ui.colored_label(status_color(&r.pso_status.code), status_text(&r.pso_status.code)).on_hover_text(&r.pso_status.label);
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         if ui.small_button("Напр. МО").on_hover_text("Сформировать направление на медосмотр").clicked() { action = Some((r.employee_id.clone(), r.fio.clone(), "mo".into(), "referral".into())); }
                         if ui.small_button("Осмотр МО").on_hover_text("Отметить прохождение медосмотра").clicked() { action = Some((r.employee_id.clone(), r.fio.clone(), "mo".into(), "exam".into())); }
                         if r.pso_required {
@@ -325,23 +325,27 @@ impl OtApp {
             kind => r.kind == kind,
         }).collect();
         let mut go: Option<Screen> = None;
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("reminders_grid").striped(true).min_col_width(60.0).show(ui, |ui| {
-                for h in ["Статус", "Вид", "Срок", "Осталось", "Напоминание", "Подробности", "Перейти"] { ui.strong(h); }
-                ui.end_row();
-                for r in &filtered {
-                    let color = match r.status.as_str() { "overdue" => egui::Color32::RED, "soon" => egui::Color32::from_rgb(200, 120, 0), _ => egui::Color32::from_rgb(160, 80, 0) };
-                    ui.colored_label(color, match r.status.as_str() { "overdue" => "ПРОСРОЧЕНО", "soon" => "СКОРО", _ => "ВНИМАНИЕ" });
-                    let kind_label = match r.kind.as_str() { "ppe" => "СИЗ", "mo" => "Медосмотр", "pso" => "ПСО", "sout" => "СОУТ", "obligation" => "Обязательство", "deadline" => "Срок таблицы", other => other };
-                    ui.label(kind_label); ui.label(r.due.map(dates::fmt_date).unwrap_or_default());
-                    ui.label(r.days_left.map(|d| if d < 0 { format!("{} дн.", d) } else { format!("{} дн.", d) }).unwrap_or_default());
-                    ui.add(egui::Label::new(&r.title).wrap());
+        egui::ScrollArea::vertical().id_salt("reminders_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            for r in &filtered {
+                let (label, color) = match r.status.as_str() {
+                    "overdue" => ("ПРОСРОЧЕНО", egui::Color32::RED),
+                    "soon" => ("СКОРО", egui::Color32::from_rgb(200, 120, 0)),
+                    _ => ("ВНИМАНИЕ", egui::Color32::from_rgb(160, 80, 0)),
+                };
+                let kind_label = match r.kind.as_str() { "ppe" => "СИЗ", "mo" => "Медосмотр", "pso" => "ПСО", "sout" => "СОУТ", "obligation" => "Обязательство", "deadline" => "Срок таблицы", other => other };
+                let scr = match r.kind.as_str() { "ppe" => Screen::Ppe, "mo" | "pso" => Screen::Med, "sout" => Screen::Sout, "obligation" => Screen::Obligations, "deadline" => Screen::Deadlines, _ => Screen::Dashboard };
+                ui.group(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(color, label);
+                        ui.strong(&r.title);
+                        ui.label(format!("• {}", kind_label));
+                        if let Some(due) = r.due { ui.label(format!("срок: {}", dates::fmt_date(due))); }
+                        if let Some(d) = r.days_left { ui.colored_label(color, if d < 0 { format!("просрочено на {} дн.", -d) } else if d == 0 { "срок сегодня".to_string() } else { format!("осталось {} дн.", d) }); }
+                        if ui.small_button("Перейти").clicked() { go = Some(scr); }
+                    });
                     ui.add(egui::Label::new(&r.detail).wrap());
-                    let scr = match r.kind.as_str() { "ppe" => Screen::Ppe, "mo" | "pso" => Screen::Med, "sout" => Screen::Sout, "obligation" => Screen::Obligations, "deadline" => Screen::Deadlines, _ => Screen::Dashboard };
-                    if ui.small_button("Перейти").clicked() { go = Some(scr); }
-                    ui.end_row();
-                }
-            });
+                });
+            }
             if filtered.is_empty() { ui.label("Нет напоминаний по выбранному фильтру. Сроки появятся после заполнения СИЗ, медосмотров, СОУТ и дат в таблицах."); }
         });
         if let Some(scr) = go { self.screen = scr; }

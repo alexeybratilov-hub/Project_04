@@ -5,6 +5,41 @@ Bilingual: русский раздел, затем English.
 
 ---
 
+## [2.2.1] — 2026-12-27 — Исправления по живому прогону Windows / Fixes from the live Windows run
+
+### Русский
+**Исправлено**
+- **Адаптивное окно:** размер по `monitor_size` (94 %×88 %, 980–1400 × 600–860) с центрированием; при масштабе 200 % видны верхняя панель с «Сохранить» и нижние панели. Старт 1200×700, минимум 960×600.
+- **«Медосмотры и МО»:** кнопки действий в одну строку — строки таблицы нормальной высоты (было ~186 px).
+- **«Напоминания»:** карточки вместо сжатой сетки; «Нормокомплект» прокручивается целиком (прогресс/журнал видны); таблица пакетной генерации ограничена 360 px — отчёт под ней виден.
+- **Фантомные сроки:** общий `collect_deadlines` пропускает legacy-колонки модулей `employees`, `staffing`, `medical`, `ppe`, `sout`; «Дата последнего МО» больше не считается сроком из-за подстроки «след». Дашборд и напоминания используют единый движок (1 реальное просроченное направление вместо 8–9 фантомных).
+- **СИЗ:** ошибка операции очищается при смене вида/СИЗ/сотрудника.
+
+**Проверено вживую (изолированная папка, Windows, 200 %)**
+- Импорт `Exel.xlsm` через GUI: 52 сотрудника, 25 должностей; профиль заполнен реальными реквизитами карточки предприятия; пакетная генерация 52 строк → 143 файла (135 инструктажей + 8 периодических МО), 0 предупреждений, 0 незаполненных тегов.
+- СИЗ через GUI: приход 10, выдача 2, возврат 1 → остаток 9, у сотрудника 1; выдача 100 отклонена; Excel-выгрузка совпала (15 листов).
+- Медосмотр через GUI: направление МО DOCX, отметка осмотра → следующий 27.12.2028, журнал 2 записи; 144 документа в реестре.
+- Второе юрлицо создано (0 записей), переключение и удаление проверены.
+- Локальный Ollama: 9B Qwen не загрузилась за 180 с (CPU), HY-MT 1.8B прошла конвейер (DOCX + реестр + `llmLogs`), но текст переводческой модели не подходит для нормативки; тестовый артефакт вынесен в `_live_test_20261227/` и удалён из рабочей БД.
+- `cargo test` — **51 passed, 0 failed** (+1 регрессионный тест); `cargo build --release`.
+
+### English
+**Fixed**
+- **Monitor-aware window** sized to 94 %×88 % of `monitor_size` (clamped 980–1400 × 600–860) and centred; at 200 % the top bar with Save and bottom panels are visible. Defaults 1200×700, minimum 960×600.
+- **Medical exams:** one-line action buttons → normal table row height; **Reminders** are cards; normative kit scrolls as a whole; batch-generation table is height-capped so the report stays visible.
+- **Phantom deadlines:** generic deadline collection skips legacy columns of `employees`, `staffing`, `medical`, `ppe`, `sout`; “Дата последнего МО” is no longer matched by “след”. Dashboard and Reminders share one engine (1 real overdue referral instead of 8–9 phantoms).
+- **PPE:** operation error clears when changing kind/item/employee.
+
+**Live-verified (isolated folder, Windows, 200 %)**
+- GUI `Exel.xlsm` import: 52 employees, 25 positions; profile filled from the company card; 52 rows → 143 files (135 briefings + 8 periodic MO), 0 warnings, 0 unresolved tags.
+- GUI PPE: receipt 10, issue 2, return 1 → stock 9, employee holds 1; issue 100 rejected; 15-sheet Excel matches.
+- GUI medical exam: MO referral DOCX, completion → next date 2028-12-27, journal 2 records; 144 registered documents.
+- Second legal entity created (0 records), switched and deleted.
+- Local Ollama: 9B Qwen did not load within 180 s on CPU; HY-MT 1.8B passed the pipeline (DOCX + registry + `llmLogs`) but is a translation model and unsuitable for normative text; test artifact archived in `_live_test_20261227/` and removed from the working DB.
+- `cargo test` — **51 passed, 0 failed** (+1 regression test); `cargo build --release`.
+
+---
+
 ## [2.2.0] — 2026-12-26 — Автоматизация СИЗ, медосмотров, СОУТ, шаблонов и нормокомплекта / PPE, medical, SOUT, templates and normative kit
 
 ### Русский

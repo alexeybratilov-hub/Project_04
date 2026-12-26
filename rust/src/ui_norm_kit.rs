@@ -41,6 +41,13 @@ fn selected_vec(set: &BTreeSet<String>) -> Vec<String> { set.iter().cloned().col
 
 impl OtApp {
     pub(crate) fn ui_llm_normative(&mut self, ui: &mut egui::Ui) {
+        // Вся вкладка прокручивается: журнал запуска и прогресс не должны уходить за нижнюю границу окна.
+        egui::ScrollArea::vertical().id_salt("normkit_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            self.ui_llm_normative_body(ui);
+        });
+    }
+
+    fn ui_llm_normative_body(&mut self, ui: &mut egui::Ui) {
         let ent = match self.active_entity() { Some(e) => e, None => { ui.label("Нет активной организации."); return; } };
         let catalog = normative_kit::catalog();
         if !self.llm_ui.norm.initialized {
@@ -136,7 +143,7 @@ impl OtApp {
         if !self.llm_ui.norm.messages.is_empty() {
             ui.separator();
             ui.strong("Журнал запуска");
-            egui::ScrollArea::vertical().max_height(220.0).id_salt("norm_log_scroll").show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(320.0).id_salt("norm_log_scroll").show(ui, |ui| {
                 for m in self.llm_ui.norm.messages.iter().rev() {
                     let color = if m.starts_with('✖') { egui::Color32::RED } else if m.starts_with('✓') { egui::Color32::DARK_GREEN } else { ui.visuals().text_color() };
                     ui.colored_label(color, m);
