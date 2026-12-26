@@ -124,8 +124,8 @@ impl Store {
         let name = if short_name.trim().is_empty() { "Новая организация" } else { short_name.trim() };
         let full = if full_name.trim().is_empty() { name } else { full_name.trim() };
         let mut profile = Map::new();
-        for k in ["fullName","shortName","inn","kpp","ogrn","okpo","okved","bankDetails","bankIn","legalAddress","email","phone","directorFio"] {
-            profile.insert(k.into(), Value::String(String::new()));
+        for k in PROFILE_KEYS {
+            profile.insert((*k).into(), Value::String(String::new()));
         }
         profile.insert("fullName".into(), Value::String(full.into()));
         profile.insert("shortName".into(), Value::String(name.into()));
@@ -141,6 +141,9 @@ impl Store {
         ent.insert("employeeEvents".into(), Value::Array(vec![]));
         ent.insert("auditLog".into(), Value::Array(vec![]));
         ent.insert("llmLogs".into(), Value::Array(vec![]));
+        ent.insert("ppeItems".into(), Value::Array(vec![]));
+        ent.insert("ppeMovements".into(), Value::Array(vec![]));
+        ent.insert("medRecords".into(), Value::Array(vec![]));
         ent.insert("createdAt".into(), Value::String(model::now_iso()));
         ensure_entity_shape(&mut ent, &self.catalog);
         ensure_module_tabs(&mut ent, &self.catalog);
@@ -208,8 +211,8 @@ fn ensure_db_shape(db: &mut Obj, _catalog: &Catalog) {
         let mut ent = Map::new();
         ent.insert("id".into(), Value::String("entity_default".into()));
         let mut profile = Map::new();
-        for k in ["fullName","shortName","inn","kpp","ogrn","okpo","okved","bankDetails","bankIn","legalAddress","email","phone","directorFio"] {
-            profile.insert(k.into(), Value::String(String::new()));
+        for k in PROFILE_KEYS {
+            profile.insert((*k).into(), Value::String(String::new()));
         }
         profile.insert("shortName".into(), Value::String("Моя организация".into()));
         ent.insert("profile".into(), Value::Object(profile));
@@ -226,11 +229,23 @@ fn ensure_db_shape(db: &mut Obj, _catalog: &Catalog) {
     db.entry("settings".to_string()).or_insert_with(|| Value::Object(Map::new()));
 }
 
+pub const PROFILE_KEYS: &[&str] = &[
+    "fullName","shortName","inn","kpp","ogrn","okpo","okved","bankDetails","bankIn",
+    "legalAddress","email","phone","directorFio","city","directorPosition","directorShortFio",
+    "otSpecialistFio","otSpecialistPosition","otSpecialistShortFio","medicalOrg",
+    "medicalOrgAddress","medicalPaymentTerms",
+];
+
 fn ensure_entity_shape(ent: &mut Obj, _catalog: &Catalog) {
-    for key in ["tabs","tags","templates","generatedDocs","employeeObligations","employeeEvents","auditLog","llmLogs"] {
+    for key in ["tabs","tags","templates","generatedDocs","employeeObligations","employeeEvents","auditLog","llmLogs","ppeItems","ppeMovements","medRecords"] {
         model::ensure_array_field(ent, key);
     }
     model::ensure_obj_field(ent, "profile");
+    if let Some(profile) = ent.get_mut("profile").and_then(|v| v.as_object_mut()) {
+        for k in PROFILE_KEYS {
+            profile.entry((*k).to_string()).or_insert_with(|| Value::String(String::new()));
+        }
+    }
 }
 
 pub fn ensure_module_tabs(ent: &mut Obj, catalog: &Catalog) {

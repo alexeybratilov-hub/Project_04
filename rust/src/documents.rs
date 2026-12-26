@@ -1,3 +1,4 @@
+use crate::builtin_templates;
 use crate::catalog::Catalog;
 use crate::dates;
 use crate::docx;
@@ -67,6 +68,25 @@ pub fn list_templates(ent: &Obj, catalog: &Catalog) -> Vec<Obj> {
         m.insert("isBuiltIn".into(), Value::Bool(true));
         out.push(m);
     }
+    // Встроенные обезличенные DOCX-формы (Вводный, СЛ, листы ознакомления, МО, ПСО, карточка СИЗ).
+    for b in builtin_templates::all() {
+        let shadowed = out.iter().any(|u| model::s(u.get("id")) == b.id || model::s(u.get("builtInId")) == b.id);
+        if shadowed { continue; }
+        let mut m = Map::new();
+        m.insert("id".into(), Value::String(b.id.into()));
+        m.insert("name".into(), Value::String(b.name.into()));
+        m.insert("category".into(), Value::String(b.category.into()));
+        m.insert("tabId".into(), Value::String(b.tab_id.into()));
+        m.insert("contentTemplate".into(), Value::String(b.description.into()));
+        m.insert("templateType".into(), Value::String("docx".into()));
+        m.insert("storageFileName".into(), Value::String(String::new()));
+        m.insert("fileName".into(), Value::String(format!("{}.docx", b.key)));
+        m.insert("namingPattern".into(), Value::String(b.naming_pattern.into()));
+        m.insert("isBuiltIn".into(), Value::Bool(true));
+        m.insert("builtinDocx".into(), Value::Bool(true));
+        m.insert("builtinKey".into(), Value::String(b.key.into()));
+        out.push(m);
+    }
     out
 }
 
@@ -115,7 +135,7 @@ pub struct GeneratedDocInfo {
     pub category: String,
 }
 
-fn register_generated_doc(ent: &mut Obj, title: &str, category: &str, file_name: &str, relative_path: &str, size: usize, source_tab: Option<&Obj>, row_identifier: &str) -> String {
+pub(crate) fn register_generated_doc(ent: &mut Obj, title: &str, category: &str, file_name: &str, relative_path: &str, size: usize, source_tab: Option<&Obj>, row_identifier: &str) -> String {
     let id = format!("gdoc_{}", uuid::Uuid::new_v4().simple());
     let now = chrono::Local::now();
     let mut m = Map::new();
@@ -170,10 +190,17 @@ pub fn generate_from_template(
     let title = if name.trim().is_empty() { "Документ".to_string() } else { name };
 
     let bytes: Vec<u8> = if is_docx_template(&template) {
-        let storage = model::s(template.get("storageFileName"));
-        let path = resolve_template_path(data_root, &storage);
-        if !path.exists() { return Err(format!("Файл шаблона не найден: {}", path.display())); }
-        docx::render_docx_bytes(&path, &ctx).map_err(|e| format!("Ошибка рендера .docx-шаблона: {}", e))?
+        let builtin_id = model::s(template.get("builtInId"));
+        let template_id = model::s(template.get("id"));
+        let builtin = builtin_templates::find_by_id(&template_id).or_else(|| builtin_templates::find_by_id(&builtin_id));
+        if let Some(b) = builtin {
+            docx::render_docx_bytes_from_bytes(b.bytes, &ctx).map_err(|e| format!("Ошибка рендера встроенного .docx-шаблона: {}", e))?
+        } else {
+            let storage = model::s(template.get("storageFileName"));
+            let path = resolve_template_path(data_root, &storage);
+            if !path.exists() { return Err(format!("Файл шаблона не найден: {}", path.display())); }
+            docx::render_docx_bytes(&path, &ctx).map_err(|e| format!("Ошибка рендера .docx-шаблона: {}", e))?
+        }
     } else {
         let content = model::s(template.get("contentTemplate"));
         let rendered = tags::apply_text_tags(&content, &ctx);

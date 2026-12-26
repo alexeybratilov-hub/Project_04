@@ -1,5 +1,8 @@
 mod app;
 mod audit;
+mod builtin_templates;
+mod docgen;
+mod excel_import;
 mod csv_import;
 mod llm;
 mod obligations_engine;

@@ -17,7 +17,20 @@
         { "id": "pos_dept", "name": "Подразделение", "type": "text", "width": 180 },
         { "id": "pos_salary", "name": "Оклад (руб)", "type": "number", "width": 120 },
         { "id": "pos_sout_class", "name": "Класс условий труда", "type": "text", "width": 150 },
-        { "id": "pos_okpdtr", "name": "Код ОКПДТР", "type": "text", "width": 120 }
+        { "id": "pos_okpdtr", "name": "Код ОКПДТР", "type": "text", "width": 120 },
+        { "id": "pos_category", "name": "Статус (ИТР / Офис / Рабочий)", "type": "text", "width": 170 },
+        { "id": "pos_elec_group", "name": "Группа по ЭБ", "type": "text", "width": 110 },
+        { "id": "pos_induction_program", "name": "Программа инструктажа на рабочем месте", "type": "text", "width": 300 },
+        { "id": "pos_internship_program", "name": "Программа стажировки", "type": "text", "width": 280 },
+        { "id": "pos_factors", "name": "Вредность / факторы (29н)", "type": "text", "width": 160 },
+        { "id": "pos_mo_period", "name": "Периодичность МО", "type": "text", "width": 160 },
+        { "id": "pos_psych", "name": "Психиатрия (342н)", "type": "text", "width": 150 },
+        { "id": "pos_sout_card", "name": "Карта СОУТ", "type": "text", "width": 120 },
+        { "id": "pos_risk_card", "name": "Карта рисков", "type": "text", "width": 120 },
+        { "id": "pos_sout_date", "name": "Дата оценки СОУТ", "type": "date", "width": 130 },
+        { "id": "pos_sout_next_date", "name": "Следующая СОУТ", "type": "date", "width": 130 },
+        { "id": "pos_guarantees", "name": "Гарантии и компенсации", "type": "text", "width": 240 },
+        { "id": "pos_notes", "name": "Примечание", "type": "text", "width": 220 }
       ]
     },
     {
@@ -33,7 +46,26 @@
         { "id": "emp_dept", "name": "Подразделение", "type": "text", "width": 170 },
         { "id": "emp_hire_date", "name": "Дата приёма", "type": "date", "width": 130 },
         { "id": "emp_snils", "name": "СНИЛС", "type": "text", "width": 150 },
-        { "id": "emp_status", "name": "Статус", "type": "select", "options": ["Работает", "Уволен"], "width": 110 }
+        { "id": "emp_status", "name": "Статус", "type": "select", "options": ["Работает", "Уволен"], "width": 110 },
+        { "id": "emp_seq", "name": "№ по списку", "type": "text", "width": 90 },
+        { "id": "emp_birth_date", "name": "Дата рождения", "type": "date", "width": 125 },
+        { "id": "emp_manager", "name": "Руководитель (инструктаж / стажировка)", "type": "text", "width": 280 },
+        { "id": "emp_generate_flag", "name": "ГЕНЕРАЦИЯ (да / пусто)", "type": "text", "width": 150 },
+        { "id": "emp_instruction_date", "name": "Дата инструктажа", "type": "date", "width": 130 },
+        { "id": "emp_knowledge_check", "name": "Проверка знаний", "type": "text", "width": 180 },
+        { "id": "emp_phone", "name": "Телефон", "type": "text", "width": 150 },
+        { "id": "emp_mo_type", "name": "Вид МО", "type": "text", "width": 150 },
+        { "id": "emp_pso", "name": "ПСО", "type": "text", "width": 110 },
+        { "id": "emp_gender", "name": "Пол", "type": "text", "width": 80 },
+        { "id": "emp_mo_referral_date", "name": "Дата выдачи направления на МО", "type": "date", "width": 170 },
+        { "id": "emp_mo_date", "name": "Дата проведения МО", "type": "date", "width": 145 },
+        { "id": "emp_stazh", "name": "Стаж работы", "type": "text", "width": 95 },
+        { "id": "emp_elec_group", "name": "Группа по ЭБ", "type": "text", "width": 105 },
+        { "id": "emp_mo_next_date", "name": "Следующий медосмотр", "type": "date", "width": 145 },
+        { "id": "emp_pso_date", "name": "Дата ПСО", "type": "date", "width": 120 },
+        { "id": "emp_pso_next_date", "name": "Следующее ПСО", "type": "date", "width": 130 },
+        { "id": "emp_pso_referral_date", "name": "Дата направления на ПСО", "type": "date", "width": 155 },
+        { "id": "emp_dismissal_date", "name": "Дата увольнения", "type": "date", "width": 125 }
       ]
     },
     {
@@ -51,7 +83,7 @@
     },
     {
       "id": "medical",
-      "title": "Медосмотры",
+      "title": "Медосмотры и МО",
       "tabId": "tab_med",
       "tabName": "Медосмотры и МО",
       "columns": [
@@ -64,7 +96,7 @@
     },
     {
       "id": "ppe",
-      "title": "Выдача СИЗ",
+      "title": "СИЗ: приём, учёт, выдача",
       "tabId": "tab_siz",
       "tabName": "Выдача СИЗ",
       "columns": [
@@ -86,7 +118,13 @@
         { "id": "fac_code_29n", "name": "Код по 29н", "type": "text", "width": 110 },
         { "id": "fac_class", "name": "Класс условий труда", "type": "text", "width": 150 },
         { "id": "fac_workplace", "name": "Рабочее место", "type": "text", "width": 190 },
-        { "id": "fac_date", "name": "Дата оценки", "type": "date", "width": 120 }
+        { "id": "fac_date", "name": "Дата оценки", "type": "date", "width": 120 },
+        { "id": "fac_position", "name": "Должность (профессия)", "type": "text", "width": 200 },
+        { "id": "fac_factors", "name": "Вредные факторы", "type": "text", "width": 220 },
+        { "id": "fac_sout_card", "name": "Карта СОУТ", "type": "text", "width": 120 },
+        { "id": "fac_risk_card", "name": "Карта рисков", "type": "text", "width": 120 },
+        { "id": "fac_next_date", "name": "Следующая СОУТ", "type": "date", "width": 130 },
+        { "id": "fac_guarantees", "name": "Гарантии и компенсации", "type": "text", "width": 220 }
       ]
     },
     {

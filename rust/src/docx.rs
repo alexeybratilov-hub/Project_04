@@ -136,7 +136,16 @@ pub fn replace_in_xml(xml: &str, ctx: &TagContext) -> String {
 
 pub fn render_docx_bytes(template_path: &Path, ctx: &TagContext) -> Result<Vec<u8>> {
     let file = File::open(template_path).with_context(|| format!("открытие шаблона {}", template_path.display()))?;
-    let mut archive = ZipArchive::new(file).context("чтение zip шаблона .docx")?;
+    render_docx_bytes_from_reader(file, ctx)
+}
+
+/// Рендер DOCX из байтов в памяти (встроенные шаблоны, архив, тесты).
+pub fn render_docx_bytes_from_bytes(template: &[u8], ctx: &TagContext) -> Result<Vec<u8>> {
+    render_docx_bytes_from_reader(std::io::Cursor::new(template), ctx)
+}
+
+fn render_docx_bytes_from_reader<R: Read + std::io::Seek>(reader: R, ctx: &TagContext) -> Result<Vec<u8>> {
+    let mut archive = ZipArchive::new(reader).context("чтение zip шаблона .docx")?;
     let mut out = Vec::new();
     {
         let cursor = std::io::Cursor::new(&mut out);
